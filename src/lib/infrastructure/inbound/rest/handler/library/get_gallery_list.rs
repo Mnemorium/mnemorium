@@ -1,3 +1,5 @@
+//! The `list_galleries` handler: list galleries.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -12,60 +14,36 @@ use crate::infrastructure::inbound::rest::handler::{DEFAULT_LIMIT, MAX_LIMIT};
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, Link, hal_json};
 
-/// Filters and pagination restricting the returned galleries.
-///
-/// Every filter is optional; an all-`None` query returns the first page of the
-/// galleries the caller may see.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct ListGalleriesQuery {
-    /// Only return galleries whose public flag matches this value.
     pub is_public: Option<bool>,
-    /// Maximum number of galleries to return, between 1 and 100.
     #[param(default = 20, minimum = 1, maximum = 100)]
     pub limit: Option<usize>,
-    /// Only return galleries whose name matches this value.
     pub name: Option<String>,
-    /// Number of matching galleries to skip before returning the page.
     #[param(default = 0, maximum = 18_446_744_073_709_551_615usize)]
     pub offset: Option<usize>,
-    /// Only return galleries owned by this user.
     pub owner_id: Option<NumericID>,
 }
 
-/// HAL links exposed by a gallery collection representation.
-///
-/// The `self` link addresses the collection view the representation is about,
-/// `next` and `prev` navigate that same view when another page exists, and the
-/// templated `search` link exposes the collection filters. The active filters
-/// and the page size are carried into every link so a filtered or paginated
-/// listing stays navigable.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a gallery collection representation.\n\nThe `self` link addresses the collection view the representation is about,\n`next` and `prev` navigate that same view when another page exists, and the\ntemplated `search` link exposes the collection filters. The active filters\nand the page size are carried into every link so a filtered or paginated\nlisting stays navigable."
+)]
 #[non_exhaustive]
 struct GalleryListLinks {
-    /// Link to the next page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Link>,
-    /// Link to the previous page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev: Option<Link>,
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl GalleryListLinks {
-    /// Build the links of a gallery collection page.
-    ///
-    /// `query` carries the active filters, `limit` and `offset` are the
-    /// effective page, `returned` is the number of galleries in the page and
-    /// `total` the number of matching galleries before pagination. `next` is
-    /// exposed when the page ends before `total`; `prev` is exposed when the
-    /// page does not start at the first gallery.
     #[must_use]
     pub(crate) fn for_page(
         query: &ListGalleriesQuery,
@@ -78,8 +56,6 @@ impl GalleryListLinks {
             let mut href = String::from("/api/v1/library/gallery?");
             if let Some(name) = query.name.as_deref() {
                 href.push_str("name=");
-                // Percent-encode the filter value with the unreserved character
-                // set, so it cannot break out of the query string.
                 for byte in name.bytes() {
                     match byte {
                         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
@@ -130,18 +106,15 @@ impl GalleryListLinks {
     }
 }
 
-/// Galleries matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Galleries matching the requested filters.")]
 #[non_exhaustive]
 struct GalleryListResponse {
-    /// The galleries of the returned page.
     pub items: Vec<GalleryResponse>,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: GalleryListLinks,
 }
 
-/// Map a list-galleries error to its API error.
 impl From<ListGalleriesError> for ApiError {
     fn from(err: ListGalleriesError) -> Self {
         match err {
@@ -151,12 +124,6 @@ impl From<ListGalleriesError> for ApiError {
     }
 }
 
-/// List the galleries the caller may see.
-///
-/// Any authenticated caller may list galleries: public galleries are visible to
-/// all, private galleries only to their owner and the Root Admin. The
-/// collection is paginated and filterable, and returned as a HAL collection
-/// with navigation and search links.
 #[utoipa::path(
     get,
     operation_id = "list_galleries",
@@ -198,6 +165,7 @@ impl From<ListGalleriesError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may list galleries: public galleries are visible to\nall, private galleries only to their owner and the Root Admin. The\ncollection is paginated and filterable, and returned as a HAL collection\nwith navigation and search links.",
     summary = "List galleries"
 )]
 pub(crate) async fn get_gallery_list(

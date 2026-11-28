@@ -1,3 +1,5 @@
+//! The SQLite `Series` repository adapter.
+
 use std::collections::HashMap;
 
 use sqlx::{QueryBuilder, Sqlite, Transaction};
@@ -11,8 +13,6 @@ use super::model::{SeriesRow, parse_asset_scope, parse_scan_type};
 
 use super::query_filter::push_filter;
 
-/// The projection every show read is assembled from: the show, its genres, its
-/// seasons, their episodes and the video backing each episode.
 const SERIES_PROJECTION: &str = "SELECT
     series.series_id,
     series.name,
@@ -52,15 +52,10 @@ LEFT JOIN season ON season.series_id = series.series_id
 LEFT JOIN episode ON episode.season_id = season.season_id
 LEFT JOIN video ON video.video_id = episode.video_id";
 
-/// Repository querying shows, their seasons and their episodes, backed by a
-/// `SQLite` transaction.
 pub(crate) struct SqlxSeriesRepository<'transaction> {
-    /// Transaction the repository reads from.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
-/// A season being hydrated: its surrogate identifier, domain identity, name,
-/// artwork and the episodes read so far.
 type HydratedSeason = (
     NumericID,
     SeasonIndex,
@@ -70,16 +65,11 @@ type HydratedSeason = (
 );
 
 impl<'transaction> SqlxSeriesRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
     }
 
-    /// Remove every genre link of `series_id` and link `genre_ids` instead.
-    ///
-    /// The genre vocabulary is open, so a genre the catalogue does not know yet
-    /// is inserted before it is linked.
     async fn replace_genres(
         &mut self,
         series_id: NumericID,
@@ -90,8 +80,6 @@ impl<'transaction> SqlxSeriesRepository<'transaction> {
             .execute(&mut **self.transaction)
             .await?;
         for genre_id in genre_ids {
-            // The genre table uppercases its identifier through a trigger, so the
-            // link is written in the stored vocabulary rather than the caller's.
             let stored_genre = genre_id.to_ascii_uppercase();
             sqlx::query("INSERT OR IGNORE INTO genre (genre_id) VALUES (?)")
                 .bind(&stored_genre)
@@ -106,8 +94,6 @@ impl<'transaction> SqlxSeriesRepository<'transaction> {
         Ok(())
     }
 
-    /// Read the episode at `episode_index` of the season at `season_index` of
-    /// `series_id`.
     async fn stored_episode(
         &mut self,
         series_id: NumericID,
@@ -124,7 +110,6 @@ impl<'transaction> SqlxSeriesRepository<'transaction> {
         }))
     }
 
-    /// Read the season at `season_index` of `series_id` with its episodes.
     async fn stored_season(
         &mut self,
         series_id: NumericID,
@@ -222,8 +207,6 @@ impl SeriesRepository for SqlxSeriesRepository<'_> {
 
         self.replace_genres(series.id(), series.genre_ids()).await?;
 
-        // `save` writes the whole aggregate: the stored season and episode
-        // collections are replaced by the ones the caller holds.
         sqlx::query("DELETE FROM season WHERE series_id = ?")
             .bind(series.id())
             .execute(&mut **self.transaction)
@@ -359,7 +342,7 @@ impl SeriesRepository for SqlxSeriesRepository<'_> {
             push_filter(&mut first, &mut builder, "series.name = ", name);
         }
 
-        // The show, its seasons and their episodes make one aggregate read, so
+        // important: The show, its seasons and their episodes make one aggregate read, so
         // the order fixes both the season collection order and each season's
         // episode order. A stable show identifier also makes the caller's
         // offset/limit pagination deterministic (`ListSeries` pages in memory).
@@ -370,7 +353,7 @@ impl SeriesRepository for SqlxSeriesRepository<'_> {
             .fetch_all(&mut **self.transaction)
             .await?;
 
-        // The rows repeat a show once per episode and arrive ordered by show,
+        // important: The rows repeat a show once per episode and arrive ordered by show,
         // then season index, then episode index, so one pass groups them
         // without re-sorting. The season surrogate identifier keys the group;
         // the domain identity is the validated `SeasonIndex`.
@@ -477,7 +460,6 @@ impl SeriesRepository for SqlxSeriesRepository<'_> {
     }
 }
 
-/// Build the episode of `row`, or `None` when the row carries no episode.
 fn episode_from_row(row: &SeriesRow) -> Result<Option<Episode>, RepositoryError> {
     let Some(episode_index_raw) = row.episode_index else {
         return Ok(None);
@@ -545,7 +527,6 @@ mod tests {
     use std::error::Error;
     use tracing_test::traced_test;
 
-    /// Re-read the show identified by `id`.
     async fn load_series(
         repository: &mut SqlxSeriesRepository<'_>,
         id: i64,
@@ -561,7 +542,6 @@ mod tests {
             .ok_or_else(|| "the show must still exist".into())
     }
 
-    /// Rebuild `series` with new metadata, keeping its seasons.
     fn remodel(
         series: &Series,
         name: &str,
@@ -585,7 +565,6 @@ mod tests {
     #[tokio::test]
     async fn search_reports_absent_dates_and_country_as_none() -> Result<(), Box<dyn Error>> {
         // Arrange: a show storing neither a country nor a first-air date, and an
-        // episode storing no air date.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;
@@ -713,7 +692,7 @@ mod tests {
         seed_series_genre(&mut transaction, 1, "DRAMA").await?;
         seed_season(&mut transaction, 40, 1, 1, Some("Season One")).await?;
         seed_season(&mut transaction, 41, 1, 2, None).await?;
-        // Insert the second episode first so the order can only come from the
+        // important: Insert the second episode first so the order can only come from the
         // episode index, not the storage order.
         seed_episode_v2(
             &mut transaction,
@@ -813,7 +792,6 @@ mod tests {
     #[tokio::test]
     async fn search_projects_the_show_and_season_covers() -> Result<(), Box<dyn Error>> {
         // Arrange: the show carries artwork, its first season its own, and the
-        // second season none.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         sqlx::query(
@@ -1175,7 +1153,6 @@ mod tests {
     async fn save_replaces_show_metadata_and_genres_and_rewrites_the_aggregate()
     -> Result<(), Box<dyn Error>> {
         // Arrange: show 1 holds season 1 and an episode; the update carries no
-        // season at all.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;

@@ -16,22 +16,17 @@ use tracing::{error, info};
 
 use crate::application::port::{AssetUseCaseFactory, ReapUploadsCommand};
 
-/// Long-lived driver of the upload reaper.
 pub(crate) struct UploadReaperRunner {
-    /// Factory building the use case removing expired and stale state.
     factory: Arc<dyn AssetUseCaseFactory>,
-    /// Interval between two reaping runs.
     interval: Duration,
 }
 
 impl UploadReaperRunner {
-    /// Create a runner over the Asset use-case factory.
     #[must_use]
     pub(crate) fn new(factory: Arc<dyn AssetUseCaseFactory>, interval: Duration) -> Self {
         Self { factory, interval }
     }
 
-    /// Start the reaping loop on a background task.
     #[must_use]
     pub(crate) fn start(self) -> UploadReaperTasks {
         let (shutdown, receiver) = watch::channel(false);
@@ -45,21 +40,16 @@ impl UploadReaperRunner {
     }
 }
 
-/// Handles of the spawned reaper task.
 pub(crate) struct UploadReaperTasks {
-    /// Cancellation signal for the reaping loop.
     shutdown: watch::Sender<bool>,
-    /// The reaping task.
     task: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl UploadReaperTasks {
-    /// Signal the reaper to stop before axum is drained.
     pub(crate) fn shutdown(&self) {
         let _sent = self.shutdown.send(true);
     }
 
-    /// Drain the reaper after the listener stops.
     pub(crate) async fn wait(&self) {
         if let Some(task) = self.task.lock().await.take() {
             let _joined = task.await;
@@ -67,12 +57,6 @@ impl UploadReaperTasks {
     }
 }
 
-/// Run one bounded reaping pass per interval until `shutdown` is signalled.
-///
-/// The first tick of a Tokio interval fires immediately; it is consumed so the
-/// first pass runs after a full interval and never competes with startup. A
-/// missed tick is delayed rather than burst, so a paused runtime does not replay
-/// every skipped pass at once.
 async fn reap_loop(
     factory: Arc<dyn AssetUseCaseFactory>,
     period: Duration,
@@ -96,7 +80,7 @@ async fn reap_loop(
         };
         match outcome {
             Some(Ok(response)) => {
-                // Aggregate counts only: the reaper never names a file or a path
+                // important: Aggregate counts only: the reaper never names a file or a path
                 // (`OBS-003`, `OBS-006`).
                 info!(
                     target: "security",
@@ -133,16 +117,12 @@ mod tests {
         MockAssetUseCaseFactory, MockReapUploadsUseCase, ReapUploadsResponse, ReapUploadsUseCase,
     };
 
-    /// Interval short enough for a fast reaping test, in milliseconds.
     const SHORT_REAP_INTERVAL_MILLISECONDS: u64 = 10;
 
-    /// Time the test lets several short intervals elapse.
     const AWAIT_MULTIPLE_INTERVALS_MILLISECONDS: u64 = 200;
 
-    /// Time the test lets a long interval pass without reaching it.
     const AWAIT_SHORT_MILLISECONDS: u64 = 20;
 
-    /// The long interval the shutdown test configures, in seconds.
     const LONG_REAP_INTERVAL_SECONDS: u64 = 30;
 
     #[tokio::test]
@@ -208,7 +188,6 @@ mod tests {
         tasks.wait().await;
 
         // Assert: one record carries the counts and nothing else identifies a
-        // file or a path.
         assert!(logs_contain("event=\"upload_reap\""));
         assert!(logs_contain("expired=2"));
         assert!(logs_contain("orphaned=3"));
@@ -223,7 +202,6 @@ mod tests {
     #[tokio::test]
     async fn upload_reaper_does_not_run_before_the_first_interval() -> Result<(), Box<dyn Error>> {
         // Arrange: the interval is far longer than the test's wait, so the
-        // immediate Tokio interval tick must have been consumed at startup.
         let ran = Arc::new(AtomicBool::new(false));
         let mut factory = MockAssetUseCaseFactory::new();
         factory.expect_reap_uploads().times(0..);

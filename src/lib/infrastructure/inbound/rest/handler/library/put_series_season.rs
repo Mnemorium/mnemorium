@@ -1,3 +1,5 @@
+//! The `put_series_season` handler: create or replace a show season.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -13,22 +15,15 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create or replace a show season.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create or replace a show season.")]
 #[non_exhaustive]
 pub(crate) struct PutSeriesSeasonRequest {
-    /// Identifier of the image holding the season's artwork, when set.
     #[schema(example = 1)]
     pub cover_image_id: Option<NumericID>,
-    /// Name of the season, when set.
     pub name: Option<String>,
 }
 
-/// Create or replace a show season.
-///
-/// Writing a season requires the `CreateChild` action on the show with the
-/// season child kind. The write is idempotent by index: a free index creates the
-/// season and an existing index replaces its metadata, keeping its episodes.
 #[utoipa::path(
     put,
     operation_id = "put_series_season",
@@ -113,6 +108,7 @@ pub(crate) struct PutSeriesSeasonRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Writing a season requires the `CreateChild` action on the show with the\nseason child kind. The write is idempotent by index: a free index creates the\nseason and an existing index replaces its metadata, keeping its episodes.",
     summary = "Create or replace a show season"
 )]
 pub(crate) async fn put_series_season(

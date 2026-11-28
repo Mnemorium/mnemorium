@@ -1,3 +1,5 @@
+//! The SQLite `Grant` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::NumericID;
@@ -8,7 +10,6 @@ use super::model::GrantRow;
 use super::query_filter::push_filter;
 use super::resource_repository::stored_grant;
 
-/// Upsert of a user grant, conflicting on its partial unique index.
 const USER_GRANT_UPSERT: &str = "INSERT INTO grant (
         principal_kind, principal_id, principal_role, resource_id,
         role, child_kind, effect
@@ -19,7 +20,6 @@ const USER_GRANT_UPSERT: &str = "INSERT INTO grant (
     RETURNING grant_id, principal_kind, principal_id, principal_role,
               resource_id, role, child_kind, effect";
 
-/// Upsert of a role grant, conflicting on its partial unique index.
 const ROLE_GRANT_UPSERT: &str = "INSERT INTO grant (
         principal_kind, principal_id, principal_role, resource_id,
         role, child_kind, effect
@@ -30,14 +30,11 @@ const ROLE_GRANT_UPSERT: &str = "INSERT INTO grant (
     RETURNING grant_id, principal_kind, principal_id, principal_role,
               resource_id, role, child_kind, effect";
 
-/// Repository reading and writing grants, backed by a `SQLite` transaction.
 pub(crate) struct SqlxGrantRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxGrantRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -64,8 +61,6 @@ impl GrantRepository for SqlxGrantRepository<'_> {
             Principal::Root => return Err(RepositoryError::DataIntegrityViolation),
             Principal::User(id) => ("USER", Some(id), None),
         };
-        // The grant's natural key is a partial unique index, so each statement
-        // names its own index predicate as the conflict target.
         let statement = if kind == "USER" {
             USER_GRANT_UPSERT
         } else {
@@ -95,7 +90,7 @@ impl GrantRepository for SqlxGrantRepository<'_> {
             push_filter(&mut first, &mut builder, "resource_id = ", resource_id);
         }
         match filter.principal {
-            // `chk_grant_principal_kind` stores only `USER` and `ROLE` rows, so
+            // important: `chk_grant_principal_kind` stores only `USER` and `ROLE` rows, so
             // the Root Admin — who holds every action without a grant — matches
             // none.
             Some(Principal::Root) => return Ok(Vec::new()),
@@ -275,7 +270,6 @@ mod tests {
     #[tokio::test]
     async fn the_authorization_migration_backfills_every_entity() -> Result<(), Box<dyn Error>> {
         // Arrange: a database from before the resource graph, holding one account,
-        // one public gallery and one private playlist.
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")

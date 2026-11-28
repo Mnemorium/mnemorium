@@ -1,3 +1,5 @@
+//! The `IngestMedia` use case.
+
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Component, Path};
@@ -27,48 +29,30 @@ use crate::domain::port::{
     UserRepository as _, UserUnitOfWork, VideoFilter, VideoRepository as _,
 };
 
-/// Identifier of the Root Admin, who owns a file the server did not store.
 const ROOT_ADMIN_USER_ID: NumericID = 0;
 
-/// Verdict for one examined file, folded into the aggregate report.
 enum Verdict {
-    /// The registered file's size or modification instant differs.
     Changed,
-    /// A registered file's missing media row was recorded.
     Completed,
-    /// The registered file is no longer under the root.
     Missing,
-    /// The file and its media row were recorded.
     Registered,
-    /// The registered file and everything depending on it were removed.
     Removed,
-    /// The file was not registered; the ingest treats it as a non-failure.
     Skipped,
-    /// The registered file matches its record.
     Untouched,
 }
 
-/// Counter accumulator folded into an [`IngestMediaResponse`].
 #[derive(Default)]
 struct Counts {
-    /// Registered files that differ.
     changed: u64,
-    /// Missing media rows completed.
     completed: u64,
-    /// Registered files no longer found.
     missing: u64,
-    /// Files registered.
     registered: u64,
-    /// Registered files whose record and dependents were removed.
     removed: u64,
-    /// Files skipped.
     skipped: u64,
-    /// Registered files that matched.
     untouched: u64,
 }
 
 impl Counts {
-    /// Fold the counters into the public report.
     fn finish(self) -> IngestMediaResponse {
         IngestMediaResponse::new(
             self.registered,
@@ -81,7 +65,6 @@ impl Counts {
         )
     }
 
-    /// Record one verdict.
     fn record(&mut self, verdict: &Verdict) {
         let counter = match *verdict {
             Verdict::Registered => &mut self.registered,
@@ -96,41 +79,23 @@ impl Counts {
     }
 }
 
-/// Media family the ingest accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MediaKind {
-    /// An `audio/*` file.
     Audio,
-    /// An `image/*` file.
     Image,
-    /// A `video/*` file.
     Video,
 }
 
-/// Probed metadata of one accepted file.
 enum MediaRow {
-    /// Audio metadata.
     Audio(ProbedAudio),
-    /// Image metadata.
     Image(ProbedImage),
-    /// Video metadata.
     Video(ProbedVideo),
 }
 
-/// Use case implementation reconciling the library root with the records.
-///
-/// One unit of work per file: a single unprobeable or unrepresentable file costs
-/// one skipped file instead of the whole scan. The scan and the change observer
-/// drive the same reconciliation, so the startup walk is the authority and the
-/// observer is an accelerator.
 pub(crate) struct IngestMedia<F, N, P, S> {
-    /// Probe extracting the media metadata.
     media_probe: Arc<P>,
-    /// Source discovering the files under the library root.
     media_source: Arc<S>,
-    /// Sniffer determining a file's media type from its content.
     sniffer: Arc<N>,
-    /// Factory opening the unit of work wrapping one file.
     unit_of_work_factory: Arc<F>,
 }
 
@@ -142,7 +107,6 @@ where
     P: MediaProbe,
     S: MediaSource,
 {
-    /// Insert the missing media row of an already-registered file.
     async fn backfill(&self, file: File, media: MediaRow) -> Result<Verdict, IngestMediaError> {
         let mut unit_of_work = self.begin_write().await?;
         match self.insert_media_row(&mut unit_of_work, &file, media).await {
@@ -164,7 +128,7 @@ where
                 discard(unit_of_work).await;
                 Ok(Verdict::Untouched)
             }
-            // A media row the datastore rejects is unrepresentable rather than
+            // important: A media row the datastore rejects is unrepresentable rather than
             // fatal: one skipped file must never stop the scan.
             Err(IngestMediaError::Unknown(error))
                 if error.chain().any(|cause| {
@@ -184,7 +148,6 @@ where
         }
     }
 
-    /// Open a read-only unit of work.
     async fn begin_read(&self) -> Result<F::Uow, IngestMediaError> {
         self.unit_of_work_factory
             .begin()
@@ -192,11 +155,6 @@ where
             .map_err(|error| IngestMediaError::Unknown(error.into()))
     }
 
-    /// Open a unit of work that writes.
-    ///
-    /// The scan commits one file at a time while requests are in flight, so
-    /// every write takes the lock at `BEGIN` instead of upgrading a snapshot a
-    /// concurrent request invalidated meanwhile.
     async fn begin_write(&self) -> Result<F::Uow, IngestMediaError> {
         self.unit_of_work_factory
             .begin_write()
@@ -204,7 +162,6 @@ where
             .map_err(|error| IngestMediaError::Unknown(error.into()))
     }
 
-    /// Return the registered file recorded at `path`, if any.
     async fn find(&self, path: &str) -> Result<Option<File>, IngestMediaError> {
         let mut unit_of_work = self.begin_read().await?;
         let found = unit_of_work
@@ -221,7 +178,6 @@ where
         Ok(found)
     }
 
-    /// Report one observed or removed path.
     async fn handle_path(
         &self,
         path: &str,
@@ -245,7 +201,6 @@ where
         }
     }
 
-    /// Insert the media row `media` describes for `file`.
     async fn insert_media_row<U>(
         &self,
         unit_of_work: &mut U,
@@ -291,12 +246,6 @@ where
         }
     }
 
-    /// Materialise the registered files, keyed by their relative path, and the
-    /// supported mime type set.
-    ///
-    /// The two reads share one unit of work. The supported set is the seeded
-    /// `mime_type` table: the sniffer only reports what the content is, and the
-    /// ingest decides whether that type is representable.
     async fn load_snapshot(
         &self,
     ) -> Result<(HashMap<String, File>, HashSet<String>), IngestMediaError> {
@@ -324,7 +273,6 @@ where
         ))
     }
 
-    /// Load the supported mime type set for a single-path operation.
     async fn load_supported_mime_types(&self) -> Result<HashSet<String>, IngestMediaError> {
         let mut unit_of_work = self.begin_read().await?;
         let supported = unit_of_work
@@ -339,7 +287,6 @@ where
             .collect())
     }
 
-    /// Return whether `file` already carries the media row its type requires.
     async fn media_row_exists(
         &self,
         file: &File,
@@ -379,7 +326,6 @@ where
         Ok(exists)
     }
 
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -395,10 +341,6 @@ where
         }
     }
 
-    /// Probe `relative` for the metadata the media row needs.
-    ///
-    /// Every probe failure is a skipped file, never a scan failure: unsuitable
-    /// content must not abort the walk.
     async fn probe(&self, kind: MediaKind, relative: &str) -> Option<MediaRow> {
         let path = media_path(relative);
         match kind {
@@ -426,7 +368,6 @@ where
         }
     }
 
-    /// Reconcile one entry: verify it when registered, register it otherwise.
     async fn reconcile(
         &self,
         entry: &MediaEntry,
@@ -437,8 +378,6 @@ where
             return self.register(entry, supported).await;
         };
 
-        // Identity is location plus size plus modification instant: the scan
-        // never hashes.
         if file.size_bytes() != entry.size_bytes || file.modified_at() != entry.modified_at {
             return Ok(Verdict::Changed);
         }
@@ -450,30 +389,25 @@ where
             return Ok(Verdict::Untouched);
         }
 
-        // Backfill: a file row with no media row for its mime type is probed
-        // and completed, which also repairs an uploaded audio file.
         let Some(media) = self.probe(kind, file.path()).await else {
             return Ok(Verdict::Skipped);
         };
         self.backfill(file.clone(), media).await
     }
 
-    /// Register a file the root holds but the server has no record of.
     async fn register(
         &self,
         entry: &MediaEntry,
         supported: &HashSet<String>,
     ) -> Result<Verdict, IngestMediaError> {
         let absolute = media_path(&entry.relative_path);
-        // A file the sniffer cannot read is an unreadable file, not a scan
-        // failure: skip it and keep walking.
         let Ok(Some(mime_type_id)) = self.sniffer.sniff(&absolute).await else {
             return Ok(Verdict::Skipped);
         };
         let Some(kind) = media_kind(&mime_type_id) else {
             return Ok(Verdict::Skipped);
         };
-        // The caller owns the accept-list. `infer` reports any type it
+        // important: The caller owns the accept-list. `infer` reports any type it
         // recognises; the datastore's `mime_type` table is the supported set,
         // so an unseeded type is skipped as unsupported rather than attempted
         // and rejected by the foreign key.
@@ -496,8 +430,6 @@ where
             .into_iter()
             .next()
         else {
-            // Without the Root Admin there is no owner to attribute the file
-            // to; the scan skips it rather than failing.
             discard(unit_of_work).await;
             return Ok(Verdict::Skipped);
         };
@@ -519,7 +451,7 @@ where
         let created = unit_of_work.files().create(pending).await;
         let file = match created {
             Ok(file) => file,
-            // A concurrent driver registered the path first, or the file is
+            // important: A concurrent driver registered the path first, or the file is
             // unrepresentable: either way this one file is skipped rather than
             // aborting the scan.
             Err(RepositoryError::AlreadyExist | RepositoryError::DataIntegrityViolation) => {
@@ -532,7 +464,7 @@ where
             }
         };
 
-        // A scanned file is a resource exactly as an uploaded one is: the scan
+        // important: A scanned file is a resource exactly as an uploaded one is: the scan
         // registers the `PRIVATE`, Root-Admin-owned `FILE` resource that
         // `complete_upload` writes, at the file's own identifier, so the file
         // becomes discoverable by the identifier its link promises
@@ -563,8 +495,6 @@ where
                     .map_err(|error| IngestMediaError::Unknown(error.into()))?;
                 Ok(Verdict::Registered)
             }
-            // The media row could not be represented: roll the file row back
-            // and skip this one file rather than abort the entire scan.
             Err(IngestMediaError::Unknown(error))
                 if error.chain().any(|cause| {
                     matches!(
@@ -583,8 +513,6 @@ where
         }
     }
 
-    /// Remove a recorded path and its dependents, or report it as missing when
-    /// the removal fails.
     async fn remove_file(&self, path: &str) -> Result<Verdict, IngestMediaError> {
         let Some(file) = self.find(path).await? else {
             return Ok(Verdict::Skipped);
@@ -595,7 +523,6 @@ where
             .unwrap_or(Verdict::Missing))
     }
 
-    /// Remove an already-loaded record and its dependents in one unit of work.
     async fn remove_registered(&self, file: &File) -> Result<Verdict, IngestMediaError> {
         let mut unit_of_work = self.begin_write().await?;
         let cascade = async {
@@ -721,11 +648,8 @@ where
         Ok(Verdict::Removed)
     }
 
-    /// Move a recorded location, preserving the media row.
     async fn rename(&self, from: &str, to: &str) -> Result<Verdict, IngestMediaError> {
         let Some(file) = self.find(from).await? else {
-            // Nothing was recorded at the source: treat the destination as an
-            // arrival rather than as the move of a record we do not have.
             let supported = self.load_supported_mime_types().await?;
             return self.handle_path(to, &supported).await;
         };
@@ -783,7 +707,7 @@ where
             let request = command.request().clone();
             match request {
                 IngestRequest::Scan => {
-                    // An absent root walks nothing: the library is reconciled
+                    // important: An absent root walks nothing: the library is reconciled
                     // as empty, so every registered file is removed. The runner
                     // first waits the configured window for the mount.
                     let entries = self
@@ -824,7 +748,6 @@ where
                 }
             }
             let report = counts.finish();
-            // Emit the catalogued aggregate outcome of this operation.
             info!(
                 target: "security",
                 event = "ingest",
@@ -842,16 +765,13 @@ where
     }
 }
 
-/// Roll back a unit of work, preserving the operation's own outcome.
 async fn discard<U>(unit_of_work: U)
 where
     U: UnitOfWork,
 {
-    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
     let _rollback = unit_of_work.rollback().await;
 }
 
-/// Return the media family `mime_type_id` denotes, if the ingest accepts it.
 fn media_kind(mime_type_id: &str) -> Option<MediaKind> {
     if mime_type_id.starts_with("image/") {
         Some(MediaKind::Image)
@@ -888,14 +808,12 @@ mod tests {
     type UseCase =
         IngestMedia<TestFactory, MockContentTypeSniffer, MockMediaProbe, MockMediaSource>;
 
-    /// Fixture modification instant.
     #[fixture]
     fn instant() -> NaiveDateTime {
         NaiveDateTime::parse_from_str("2026-10-28 10:00:00", "%Y-%m-%d %H:%M:%S")
             .unwrap_or_default()
     }
 
-    /// Build a walked entry.
     fn entry(path: &str, size_bytes: i64) -> MediaEntry {
         MediaEntry {
             modified_at: instant(),
@@ -904,7 +822,6 @@ mod tests {
         }
     }
 
-    /// Build a persisted file fixture, attributed to the Root Admin.
     fn registered_file(
         path: &str,
         mime_type_id: &str,
@@ -924,7 +841,6 @@ mod tests {
         )?)
     }
 
-    /// The mime types the scan fixtures consider supported.
     #[fixture]
     fn supported_mime_types() -> Vec<MimeType> {
         ["audio/mpeg", "image/png", "video/mp4"]
@@ -933,14 +849,12 @@ mod tests {
             .collect()
     }
 
-    /// Build a factory handing out `unit_of_works` in order.
     fn factory(unit_of_works: Vec<TestUow>) -> Arc<TestFactory> {
         Arc::new(TestFactory {
             unit_of_works: Mutex::new(unit_of_works),
         })
     }
 
-    /// Build the use case under test.
     fn use_case(
         factory: Arc<TestFactory>,
         source: MockMediaSource,
@@ -955,7 +869,6 @@ mod tests {
         )
     }
 
-    /// Return the content type the fixture's relative path implies.
     fn fixture_mime_type(path: &Path) -> &'static str {
         if path.to_string_lossy().ends_with("track.flac") {
             "audio/x-flac"
@@ -964,7 +877,6 @@ mod tests {
         }
     }
 
-    /// Return the sniff outcome for the unreadable-file fixture.
     fn sniff_fixture(path: &Path) -> Result<Option<String>, ContentTypeSnifferError> {
         if path.to_string_lossy().ends_with("secret.png") {
             return Err(ContentTypeSnifferError::Unknown(anyhow::anyhow!(
@@ -1094,7 +1006,6 @@ mod tests {
             .await?;
 
         // Assert: the stored file is attributed to the Root Admin, marked as
-        // scanned, and records both measurements.
         assert_eq!(report.registered(), 1);
         assert!(committed.load(Ordering::SeqCst));
         Ok(())
@@ -1507,7 +1418,6 @@ mod tests {
     #[tokio::test]
     async fn scan_skips_an_unsupported_mime_type_without_probing() -> Result<(), Box<dyn Error>> {
         // Arrange: the sniffer recognises the content, but the datastore's
-        // supported set does not contain `audio/x-flac`.
         let (mut storing, committed) =
             (move |path: &'static str,
                    mime_type_id: &'static str,
@@ -1624,7 +1534,6 @@ mod tests {
             .await?;
 
         // Assert: the unsupported type is skipped before any probe, and the
-        // supported file is still registered.
         assert_eq!(report.skipped(), 1);
         assert_eq!(report.registered(), 1);
         assert!(committed.load(Ordering::SeqCst));
@@ -1886,7 +1795,6 @@ mod tests {
             .await?;
 
         // Assert: the rejected file is skipped, and the next file still
-        // registers.
         assert_eq!(report.skipped(), 1);
         assert_eq!(report.registered(), 1);
         assert!(committed.load(Ordering::SeqCst));
@@ -1896,7 +1804,6 @@ mod tests {
     #[tokio::test]
     async fn scan_reports_a_matching_file_as_untouched() -> Result<(), Box<dyn Error>> {
         // Arrange: the file is already recorded, so this pass is a rescan and
-        // the same state a restarted server finds.
         let file = registered_file("photo.png", "image/png", 3)?;
         let mut images = MockImageRepository::new();
         images
@@ -1968,7 +1875,6 @@ mod tests {
     #[tokio::test]
     async fn scan_tolerates_an_existing_file_resource() -> Result<(), Box<dyn Error>> {
         // Arrange: the file row is new but its resource already exists, which a
-        // concurrent driver can leave behind.
         let (mut storing, committed) =
             (move |path: &'static str,
                    mime_type_id: &'static str,
@@ -2440,7 +2346,6 @@ mod tests {
     async fn a_failed_removal_retains_the_record_and_reports_missing() -> Result<(), Box<dyn Error>>
     {
         // Arrange: a removal event names a registered file, but the cascade
-        // fails while looking up its media row.
         let file = registered_file("gone.png", "image/png", 3)?;
         let mut failing = TestUow::default();
         let mut images = MockImageRepository::new();

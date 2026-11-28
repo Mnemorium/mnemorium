@@ -1,31 +1,26 @@
+//! The `GalleryItem` model.
+
 use chrono::NaiveDateTime;
 
 use crate::domain::NumericID;
 
-/// Error returned when initialising a `GalleryItem`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum GalleryItemError {
-    /// The item index is negative.
     #[error("gallery item index must not be negative")]
     IndexNegative,
-    /// The item does not reference exactly one medium.
     #[error("a gallery item must reference exactly one medium")]
     MediumCountMismatch,
 }
 
-/// The single medium a `GalleryItem` references.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) enum GalleryItemMedia {
-    /// The item references an image.
     Image(NumericID),
-    /// The item references a video.
     Video(NumericID),
 }
 
 impl GalleryItemMedia {
-    /// Return the identifier of the referenced medium.
     #[must_use]
     pub(crate) fn media_id(&self) -> NumericID {
         match *self {
@@ -34,60 +29,41 @@ impl GalleryItemMedia {
     }
 }
 
-/// An ordered membership of one medium in a `Gallery`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GalleryItem {
-    /// Date and time at which the item was added.
     added_at: NaiveDateTime,
-    /// Identifier of the gallery the item belongs to.
     gallery_id: NumericID,
-    /// Unique identifier of the item.
     item_id: NumericID,
-    /// Position of the item within its gallery.
     item_index: i64,
-    /// Medium the item references.
     media: GalleryItemMedia,
 }
 
 impl GalleryItem {
-    /// Return the date and time at which the item was added.
     #[must_use]
     pub(crate) fn added_at(&self) -> NaiveDateTime {
         self.added_at
     }
 
-    /// Return the identifier of the gallery the item belongs to.
     #[must_use]
     pub(crate) fn gallery_id(&self) -> NumericID {
         self.gallery_id
     }
 
-    /// Return the unique identifier of the item.
     #[must_use]
     pub(crate) fn item_id(&self) -> NumericID {
         self.item_id
     }
 
-    /// Return the position of the item within its gallery.
     #[must_use]
     pub(crate) fn item_index(&self) -> i64 {
         self.item_index
     }
 
-    /// Return the medium the item references.
     #[must_use]
     pub(crate) fn media(&self) -> GalleryItemMedia {
         self.media
     }
 
-    /// Initialise a new `GalleryItem`, validating that exactly one medium is
-    /// referenced and that `item_index` is non-negative.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GalleryItemError::MediumCountMismatch`] when both or neither of
-    /// `image_id` and `video_id` are set, and
-    /// [`GalleryItemError::IndexNegative`] when `item_index` is negative.
     pub(crate) fn try_new(
         gallery_item_id: NumericID,
         gallery_id: NumericID,

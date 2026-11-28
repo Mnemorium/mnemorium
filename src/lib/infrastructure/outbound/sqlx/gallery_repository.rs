@@ -1,3 +1,5 @@
+//! The SQLite `Gallery` repository adapter.
+
 use chrono::NaiveDateTime;
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
@@ -12,15 +14,11 @@ use super::model::{
     GalleryItemDetail as SqlxGalleryItemDetail,
 };
 
-/// Repository persisting galleries and their items, backed by a `SQLite`
-/// transaction.
 pub(crate) struct SqlxGalleryRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxGalleryRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -32,8 +30,6 @@ impl GalleryRepository for SqlxGalleryRepository<'_> {
         &mut self,
         gallery_ids: &[NumericID],
     ) -> Result<Vec<(NumericID, u64)>, RepositoryError> {
-        // A page of galleries is a handful of identifiers; an empty page is not
-        // worth a statement, and `IN ()` is not valid `SQLite`.
         if gallery_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -156,8 +152,6 @@ impl GalleryRepository for SqlxGalleryRepository<'_> {
             GalleryItemMedia::Image(image) => (Some(image), None),
             GalleryItemMedia::Video(video) => (None, Some(video)),
         };
-        // The store assigns a fresh identity; an item constructed for insertion
-        // carries none, so it takes the plain-insert path.
         let row = if item.item_id() == 0 {
             sqlx::query_as::<_, SqlxGalleryItem>(
                 "INSERT INTO gallery_item (gallery_id, image_id, video_id, item_index, added_at)
@@ -243,8 +237,6 @@ impl GalleryRepository for SqlxGalleryRepository<'_> {
             push_filter(&mut first, &mut builder, "user_id = ", user_id);
         }
 
-        // A stable order makes the caller's offset/limit pagination deterministic
-        // (`ListGalleries` pages the returned collection in memory).
         builder.push(" ORDER BY gallery_id");
 
         let rows = builder
@@ -326,7 +318,6 @@ impl GalleryRepository for SqlxGalleryRepository<'_> {
     }
 }
 
-/// Append a `WHERE`/`AND`-separated query filter condition to `builder`.
 fn push_filter<'value, T>(
     first: &mut bool,
     builder: &mut QueryBuilder<Sqlite>,
@@ -345,7 +336,6 @@ fn push_filter<'value, T>(
     builder.push_bind(value);
 }
 
-/// Map a persisted gallery row back to the domain model.
 fn domain_gallery(row: SqlxGallery) -> Gallery {
     Gallery::new(
         row.gallery_id,
@@ -357,7 +347,6 @@ fn domain_gallery(row: SqlxGallery) -> Gallery {
     )
 }
 
-/// Map persisted gallery-item columns back to the domain model.
 fn domain_item(
     gallery_item_id: NumericID,
     gallery_id: NumericID,
@@ -385,13 +374,11 @@ mod tests {
     use rstest::rstest;
     use std::error::Error;
 
-    /// Build a domain gallery.
     fn gallery(gallery_id: i64, user_id: Option<i64>, name: &str, is_public: bool) -> Gallery {
         let now = NaiveDateTime::default();
         Gallery::new(gallery_id, user_id, name.to_owned(), is_public, now, now)
     }
 
-    /// Build a domain gallery item referencing `media`.
     fn item(
         gallery_item_id: i64,
         gallery_id: i64,
@@ -634,7 +621,6 @@ mod tests {
         seed_user(&mut transaction, 2).await?;
         let mut repository = SqlxGalleryRepository::new(&mut transaction);
         repository.create(gallery(0, Some(1), "Trip", true)).await?;
-        // A second owner may reuse the name: uniqueness is per owner.
         repository
             .create(gallery(0, Some(2), "Trip", false))
             .await?;
@@ -666,12 +652,10 @@ mod tests {
         // Assert
         assert_eq!(by_name.len(), 2);
         assert_eq!(by_name.first().map(Gallery::name), Some("Trip"));
-        // The default gallery is public, plus the two explicitly public ones.
         assert_eq!(by_public.len(), 3);
         assert!(by_public.iter().all(Gallery::is_public));
         assert_eq!(by_owner.len(), 1);
         assert_eq!(by_owner.first().and_then(Gallery::user_id), Some(2));
-        // The default gallery is public, ownerless and seeded (PERS-005).
         assert_eq!(all.len(), 4);
         Ok(())
     }
@@ -872,7 +856,6 @@ mod tests {
             .await;
 
         // Assert: the partial unique index keeps a medium in one gallery only
-        // (PERS-019).
         assert!(matches!(result, Err(RepositoryError::AlreadyExist)));
         Ok(())
     }
@@ -1014,7 +997,7 @@ mod tests {
             Some(stored.item_id())
         );
         assert_eq!(by_id.len(), 1);
-        // The second add failed the partial unique index, so the medium stayed
+        // important: The second add failed the partial unique index, so the medium stayed
         // in the first gallery only.
         assert_eq!(by_media.len(), 1);
         assert_eq!(

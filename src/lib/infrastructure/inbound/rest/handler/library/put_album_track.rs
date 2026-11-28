@@ -1,3 +1,5 @@
+//! The `put_album_track` handler: place or move a recording at a medium track address.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -13,21 +15,14 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to place a recording at a medium track address.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to place a recording at a medium track address.")]
 #[non_exhaustive]
 pub(crate) struct PutAlbumTrackRequest {
-    /// Identifier of the recording to place.
     #[schema(example = 5)]
     pub recording_id: NumericID,
 }
 
-/// Place or move a recording at a medium track address.
-///
-/// Writing a placement requires `View` and then `CreateChild` for a music
-/// recording on the album. The server removes the recording's previous medium
-/// placement and inserts the new one in one transaction; an occupied
-/// destination is a conflict.
 #[utoipa::path(
     put,
     operation_id = "put_album_track",
@@ -113,6 +108,7 @@ pub(crate) struct PutAlbumTrackRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Writing a placement requires `View` and then `CreateChild` for a music\nrecording on the album. The server removes the recording's previous medium\nplacement and inserts the new one in one transaction; an occupied\ndestination is a conflict.",
     summary = "Place or move a recording at a medium track address"
 )]
 pub(crate) async fn put_album_track(

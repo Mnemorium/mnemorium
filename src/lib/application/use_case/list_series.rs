@@ -1,3 +1,5 @@
+//! The `ListSeries` use case.
+
 use crate::application::authorization::allows_many;
 use std::future::Future;
 use std::pin::Pin;
@@ -12,14 +14,11 @@ use crate::domain::port::{
     UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for listing the shows the caller may see.
 pub(crate) struct ListSeries<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListSeries<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -68,8 +67,6 @@ where
                     .await
                     .map_err(|error| ListSeriesError::Unknown(error.into()))?;
 
-                // One batched read decides the whole collection: resolving a
-                // row at a time made the decision cost scale with the library.
                 let addresses: Vec<ResourceRef> = series
                     .iter()
                     .map(|shown| ResourceRef::new(ResourceKind::Series, shown.id()))
@@ -118,7 +115,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -138,14 +134,12 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = ListSeries<TestFactory>;
 
     // proves: SCN-SERIES-001-D — Business rule
     #[tokio::test]
     async fn list_series_projects_only_the_identifier_and_name() -> Result<(), Box<dyn Error>> {
         // Arrange: the aggregate carries a season, an episode, a genre and
-        // dates, so the projection has something to drop.
         let mut users = MockUserRepository::new();
         (move |users: &mut crate::domain::port::MockUserRepository,
                caller_id: crate::domain::NumericID|

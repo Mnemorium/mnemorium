@@ -1,3 +1,5 @@
+//! The `ListAlbumTracks` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -16,15 +18,11 @@ use crate::domain::port::{
     UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for listing the tracks of one medium of one music
-/// album.
 pub(crate) struct ListAlbumTracks<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListAlbumTracks<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -90,9 +88,6 @@ where
                 .await
                 .map_err(|_| ListAlbumTracksError::NoSuchAlbum)?;
 
-                // The aggregate read carries each medium's recording
-                // occurrences, so the requested medium is resolved from the
-                // album itself and no track is stitched from a second query.
                 let medium = album
                     .mediums()
                     .iter()
@@ -135,7 +130,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -158,11 +152,8 @@ mod tests {
     use std::sync::atomic::Ordering;
     use tracing_test::traced_test;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = ListAlbumTracks<TestFactory>;
 
-    /// Build a `CD` medium at `medium_index` sequencing one recording per
-    /// track index.
     fn medium(medium_index: u8, track_indexes: &[u8]) -> Result<MusicMedium, Box<dyn Error>> {
         let tracks = track_indexes
             .iter()
@@ -181,7 +172,6 @@ mod tests {
         Ok(MusicMedium::new(MediumIndex::Cd(medium_index), tracks))
     }
 
-    /// Build an album holding one medium.
     fn album(
         album_id: i64,
         medium_index: u8,
@@ -200,7 +190,6 @@ mod tests {
         )?)
     }
 
-    /// Build an album holding no medium.
     fn empty_album(album_id: i64) -> Result<MusicAlbum, Box<dyn Error>> {
         Ok(MusicAlbum::try_new(
             album_id,
@@ -608,7 +597,6 @@ mod tests {
     async fn list_album_tracks_playlist_placement_in_a_medium_logs_application_error()
     -> Result<(), Box<dyn Error>> {
         // Arrange: a medium holding a playlist placement is an internal
-        // invariant violation the use case originates itself.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,

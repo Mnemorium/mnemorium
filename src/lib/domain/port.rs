@@ -1,77 +1,43 @@
-/// The asset unit of work port.
+//! The domain's outbound ports.
+
 mod asset_unit_of_work;
-/// The audio repository port.
 mod audio_repository;
-/// The configuration source port.
 mod configuration_source;
-/// The content hasher port.
 mod content_hasher;
 mod content_type_sniffer;
-/// The credential repository port.
 mod credential_repository;
-/// The datastore presence port.
 mod datastore_presence;
 mod error;
-/// The file repository port.
 mod file_repository;
-/// The file storage port.
 mod file_storage;
-/// The gallery repository port.
 mod gallery_repository;
-/// The grant repository port.
 mod grant_repository;
-/// The identity unit of work port.
 mod identity_unit_of_work;
-/// The image repository port.
 mod image_repository;
-/// The instance state store port.
 mod instance_state_store;
-/// The library unit of work port.
 mod library_unit_of_work;
-/// The login attempt limiter port.
 mod login_attempt_limiter;
-/// The media probe port.
 mod media_probe;
 mod media_source;
-/// The mime type repository port.
 mod mime_type_repository;
-/// The movie repository port.
 mod movie_repository;
-/// The music album repository port.
 mod music_album_repository;
-/// The music group repository port.
 mod music_group_repository;
-/// The music metadata provider port.
 mod music_metadata_provider;
-/// The music playlist repository port.
 mod music_playlist_repository;
-/// The password generator port.
 mod password_generator;
-/// The password hasher port.
 mod password_hasher;
-/// The resource repository port.
 mod resource_repository;
-/// The secret generator port.
 mod secret_generator;
-/// The series repository port.
 mod series_repository;
-/// The Root Admin setup-attempt limiter port.
 mod setup_attempt_limiter;
-/// The Root Admin setup-grant repository port.
 mod setup_grant_repository;
-/// The token provider port.
 mod token_provider;
-/// The unit of work port.
 mod unit_of_work;
-/// The upload repository port.
 mod upload_repository;
-/// The user repository port.
 mod user_repository;
-/// The user unit of work port.
 mod user_unit_of_work;
-/// The video metadata provider port.
 mod video_metadata_provider;
-/// The video repository port.
 mod video_repository;
 
 pub(crate) use self::asset_unit_of_work::AssetUnitOfWork;

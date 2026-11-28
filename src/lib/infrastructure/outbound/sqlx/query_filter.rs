@@ -1,6 +1,7 @@
+//! The shared query-filter builder.
+
 use sqlx::{QueryBuilder, Sqlite};
 
-/// Append a `WHERE`/`AND`-separated query filter condition to `builder`.
 pub(crate) fn push_filter<'value, T>(
     first: &mut bool,
     builder: &mut QueryBuilder<Sqlite>,

@@ -1,22 +1,16 @@
+//! The filesystem datastore-presence check.
+
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use crate::domain::port::{DatastorePresence, DatastorePresenceError};
 
-/// File-backed probe for the datastore's presence.
-///
-/// The probe tells a genuinely new instance from one whose state file was lost,
-/// so an unreadable path must fail rather than read as absent. `try_exists`
-/// reports a missing path as `Ok(false)`; the `NotFound` arm keeps that
-/// contract explicit (`STY-RUST-015`).
 #[derive(Debug)]
 pub(crate) struct FileDatastorePresence {
-    /// Path of the datastore file.
     path: PathBuf,
 }
 
 impl FileDatastorePresence {
-    /// Create a probe for the datastore at `path`.
     #[must_use]
     pub(crate) fn new(path: PathBuf) -> Self {
         Self { path }

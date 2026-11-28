@@ -1,3 +1,5 @@
+//! The `delete_user` handler: delete a user account.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 
@@ -8,7 +10,6 @@ use crate::infrastructure::inbound::rest::handler::user::parse_user_id;
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Map a delete-user error to its API error.
 impl From<DeleteUserError> for ApiError {
     fn from(err: DeleteUserError) -> Self {
         match err {
@@ -22,13 +23,6 @@ impl From<DeleteUserError> for ApiError {
     }
 }
 
-/// Delete a user account and the data it owns by its identifier.
-///
-/// Requires `user.delete`: the Admin preset grants it, a Standard user needs an
-/// override, and only the Root Admin may delete an Admin account. The Root
-/// Admin's own account is never deletable. Deletion is permanent: private media
-/// is removed with its bytes, while media another user's resource or the shared
-/// catalogue still references is kept under the Root Admin's ownership.
 #[utoipa::path(
     delete,
     operation_id = "delete_user",
@@ -76,6 +70,7 @@ impl From<DeleteUserError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Requires `user.delete`: the Admin preset grants it, a Standard user needs an\noverride, and only the Root Admin may delete an Admin account. The Root\nAdmin's own account is never deletable. Deletion is permanent: private media\nis removed with its bytes, while media another user's resource or the shared\ncatalogue still references is kept under the Root Admin's ownership.",
     summary = "Delete a user account"
 )]
 pub(crate) async fn delete_user(

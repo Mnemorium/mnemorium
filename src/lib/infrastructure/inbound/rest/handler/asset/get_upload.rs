@@ -1,3 +1,5 @@
+//! The `get_upload` handler: fetch the state of an upload session.
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
@@ -12,7 +14,6 @@ use crate::infrastructure::inbound::rest::{
     AllowMethods, ApiError, AppState, ErrorBody, HAL_CONTENT_TYPE,
 };
 
-/// Map a get-upload error to its API error.
 impl From<GetUploadError> for ApiError {
     fn from(err: GetUploadError) -> Self {
         match err {
@@ -23,22 +24,6 @@ impl From<GetUploadError> for ApiError {
     }
 }
 
-/// Fetch the state of an upload session.
-///
-/// Returns the received-chunk bitmap, the total number of chunks, the expiry
-/// instant, whether the upload is finished and the identifier of the caller's
-/// file for the session digest, when one exists. The file identifier is
-/// reported whether or not the session is finished: a caller-scoped duplicate
-/// completion leaves the session open and returns this same identifier.
-///
-/// An expired session is reported as `404`, exactly like an unknown one, so a
-/// retried read never changes the result. As a side effect the read lazily
-/// deletes the expired session's row and staged file before answering.
-///
-/// There is no collection route: a client resumes an interrupted upload by
-/// retaining the session identifier it received when the session began and
-/// reading this session's bitmap, then sending only the chunks the bitmap does
-/// not report as received.
 #[utoipa::path(
     get,
     operation_id = "get_upload",
@@ -91,6 +76,7 @@ impl From<GetUploadError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Returns the received-chunk bitmap, the total number of chunks, the expiry\ninstant, whether the upload is finished and the identifier of the caller's\nfile for the session digest, when one exists. The file identifier is\nreported whether or not the session is finished: a caller-scoped duplicate\ncompletion leaves the session open and returns this same identifier.\n\nAn expired session is reported as `404`, exactly like an unknown one, so a\nretried read never changes the result. As a side effect the read lazily\ndeletes the expired session's row and staged file before answering.\n\nThere is no collection route: a client resumes an interrupted upload by\nretaining the session identifier it received when the session began and\nreading this session's bitmap, then sending only the chunks the bitmap does\nnot report as received.",
     summary = "Fetch the state of an upload session"
 )]
 pub(crate) async fn get_upload(

@@ -1,3 +1,5 @@
+//! The `post_playlist` handler: create a music playlist.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -11,18 +13,14 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create a playlist owned by the caller.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create a playlist owned by the caller.")]
 #[non_exhaustive]
 pub(crate) struct PostPlaylistRequest {
-    /// Identifier of the image holding the playlist's artwork, when set.
     #[schema(example = 1)]
     pub cover_image_id: Option<NumericID>,
-    /// Whether any authenticated user may read and moderate the playlist.
     #[serde(default)]
     pub is_public: bool,
-    /// Name of the playlist; must not begin or end with whitespace. The
-    /// submitted value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
@@ -31,12 +29,6 @@ pub(crate) struct PostPlaylistRequest {
     pub name: String,
 }
 
-/// Create a playlist owned by the caller.
-///
-/// Creating a playlist requires `CreateChild` for a music playlist on the
-/// **Playlist collection**. The name is required, at most 100 characters long and must not begin or
-/// end with whitespace; `is_public` defaults to `false` and the optional cover must
-/// be a viewable `USER` image.
 #[utoipa::path(
     post,
     operation_id = "post_playlist",
@@ -99,6 +91,7 @@ pub(crate) struct PostPlaylistRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Creating a playlist requires `CreateChild` for a music playlist on the\n**Playlist collection**. The name is required, at most 100 characters long and must not begin or\nend with whitespace; `is_public` defaults to `false` and the optional cover must\nbe a viewable `USER` image.",
     summary = "Create a music playlist"
 )]
 pub(crate) async fn post_playlist(

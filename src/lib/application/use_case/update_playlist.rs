@@ -1,3 +1,5 @@
+//! The `UpdatePlaylist` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ChildKind, ResourceKind, ResourceRef};
 use std::future::Future;
@@ -20,14 +22,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// Use case implementation for updating a playlist's metadata or tracks.
 pub(crate) struct UpdatePlaylist<F> {
-    /// Factory opening the unit of work wrapping the update.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> UpdatePlaylist<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -94,7 +93,7 @@ where
                 .await
                 .map_err(|_| UpdatePlaylistError::NoSuchPlaylist)?;
 
-                // Metadata is owner-only; the check covers the whole mixed
+                // important: Metadata is owner-only; the check covers the whole mixed
                 // request, so a non-owner's `add_track` is rejected with it and
                 // nothing is applied.
                 let metadata_requested = command.name().is_some()
@@ -116,7 +115,7 @@ where
                         }
                     })?;
                 }
-                // Visibility is not metadata: it moves the resource between the
+                // important: Visibility is not metadata: it moves the resource between the
                 // grant tiers, so it needs `ManagePermissions` on its own
                 // (`REQ-AUTHORIZATION-008`).
                 if command.is_public().is_some() {
@@ -229,7 +228,7 @@ where
                         .into_iter()
                         .next()
                         .ok_or(UpdatePlaylistError::NoSuchRecording)?;
-                    // The container check admits the write; the target must also
+                    // important: The container check admits the write; the target must also
                     // be readable, which is what `authorization` requires of a
                     // playlist entry (`REQ-MUSIC-025`).
                     authorize(
@@ -295,8 +294,6 @@ where
                         RepositoryError::Conflict | RepositoryError::DataIntegrityViolation => {
                             UpdatePlaylistError::InvalidCover
                         }
-                        // Every other variant maps to `Unknown`; naming them
-                        // keeps a new port variant a compile error here.
                         RepositoryError::ConcurrencyConflict
                         | RepositoryError::OperationFailed
                         | RepositoryError::Timeout
@@ -304,7 +301,7 @@ where
                         | RepositoryError::Unknown(_) => UpdatePlaylistError::Unknown(error.into()),
                     })?;
 
-                // The playlist flag and the resource's visibility are one fact:
+                // important: The playlist flag and the resource's visibility are one fact:
                 // storing one without the other would leave the representation
                 // and the decision disagreeing.
                 if let Some(is_public) = command.is_public() {
@@ -341,7 +338,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -763,8 +759,6 @@ mod tests {
             .times(1)
             .withf(|filter| filter.id == Some(30))
             .return_once(move |_| Box::pin(async move { Ok(vec![recorded]) }));
-        // The use case appends the recording to the aggregate in memory and
-        // saves the whole playlist, so the persisted value carries the track.
         let saved = playlist(3, 4, "Public", true, vec![added]);
         playlists
             .expect_save()

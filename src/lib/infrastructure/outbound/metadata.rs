@@ -16,12 +16,9 @@ use crate::infrastructure::outbound::reqwest::{
     MusicBrainzMetadataProvider, OmdbVideoMetadataProvider, TmdbVideoMetadataProvider,
 };
 
-/// One configured provider link, selected at startup by configuration.
 #[non_exhaustive]
 pub(crate) enum ConfiguredProvider {
-    /// The `OMDb` provider.
     Omdb(OmdbVideoMetadataProvider),
-    /// The TMDB provider.
     Tmdb(TmdbVideoMetadataProvider),
 }
 
@@ -41,10 +38,6 @@ impl VideoMetadataProvider for ConfiguredProvider {
     }
 }
 
-/// Build the configured links, ordered by the index the configuration declares.
-///
-/// The API key is read here, where the adapter that presents it is built; the
-/// configuration itself stays free of transport.
 #[must_use]
 pub(crate) fn configured_links(video: &VideoProviders) -> Vec<(ProviderId, ConfiguredProvider)> {
     video
@@ -60,8 +53,6 @@ pub(crate) fn configured_links(video: &VideoProviders) -> Vec<(ProviderId, Confi
                 ProviderId::Tmdb => {
                     ConfiguredProvider::Tmdb(TmdbVideoMetadataProvider::new(api_key))
                 }
-                // The video settings admit no music provider, so this arm is
-                // unreachable through configuration.
                 ProviderId::MusicBrainz => return None,
             };
             Some((name, provider))
@@ -69,16 +60,6 @@ pub(crate) fn configured_links(video: &VideoProviders) -> Vec<(ProviderId, Confi
         .collect()
 }
 
-/// Build the configured music provider.
-///
-/// Returns `None` when the configuration lists no music provider, which is how
-/// the caller reports identification as unavailable rather than as a search that
-/// ran and found nothing. A chain over one link is a pass-through, so the
-/// provider is returned on its own rather than behind a failover chain.
-///
-/// `MusicBrainz` is the only provider the music section admits, so an entry
-/// naming it is the one that builds an adapter; a section the constructor
-/// validated can hold no other music provider.
 #[must_use]
 pub(crate) fn configured_music_provider(
     music: &MusicProviders,
@@ -101,7 +82,6 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// The golden search payload the stub serves.
     const SEARCH_MOVIE: &str = include_str!("reqwest/fixtures/tmdb/search_movie.json");
 
     #[tokio::test]
@@ -147,11 +127,6 @@ mod tests {
         Ok(())
     }
 
-    /// The query the search test uses.
-    ///
-    /// # Errors
-    ///
-    /// Returns the constructor's error when the title is empty.
     #[fixture]
     fn query() -> Result<MediaQuery, MediaQueryError> {
         MediaQuery::try_new(VideoKind::Movie, "Inception".to_owned(), None, None)

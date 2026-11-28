@@ -6,11 +6,6 @@ use crate::domain::NumericID;
 use crate::domain::model::Upload;
 use crate::domain::port::{AssetUnitOfWork, FileFilter, FileRepository as _, RepositoryError};
 
-/// Find the caller's file matching the upload's digest, if any.
-///
-/// # Errors
-///
-/// Returns a [`RepositoryError`] when the file lookup fails.
 pub(crate) async fn caller_file_id<U>(
     unit_of_work: &mut U,
     upload: &Upload,
@@ -30,12 +25,6 @@ where
     Ok(files.into_iter().next().map(|file| file.id()))
 }
 
-/// Return the instant at which an upload created at `created_at` expires.
-///
-/// # Errors
-///
-/// Returns an error when the expiry does not fit in `i64` or the sum overflows
-/// the timestamp.
 pub(crate) fn expiry(
     expiry_seconds: u64,
     created_at: NaiveDateTime,
@@ -47,10 +36,6 @@ pub(crate) fn expiry(
         .ok_or_else(|| anyhow::anyhow!("the upload expiry overflows the created_at timestamp"))
 }
 
-/// Build the per-chunk received bitmap, one character per chunk.
-///
-/// A finished session reports every chunk as received: its chunk rows are
-/// removed at finish, so the stored bitmap no longer describes it.
 #[must_use]
 pub(crate) fn received_bitmap(upload: &Upload) -> String {
     let mut bitmap = String::with_capacity(upload.total_chunks());

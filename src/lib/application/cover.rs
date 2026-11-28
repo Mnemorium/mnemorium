@@ -13,13 +13,6 @@ use crate::domain::port::{
     IdentityUnitOfWork, ImageFilter, ImageRepository as _, LibraryUnitOfWork,
 };
 
-/// Return whether `cover_image_id`, when set, names an image whose backing file
-/// `caller` may view.
-///
-/// A write that names no cover passes without a lookup, so a metadata update
-/// that leaves the artwork alone never depends on the caller's view of it. An
-/// unknown image, an unreadable one and a storage failure all answer `false`;
-/// the caller maps that to its own cover-conflict variant.
 pub(crate) async fn is_viewable<U>(
     unit_of_work: &mut U,
     caller: &User,
@@ -67,7 +60,6 @@ mod tests {
     use crate::test_helpers::TestUnitOfWork;
     use std::error::Error;
 
-    /// A caller that owns the resources the shared mock returns.
     #[fixture]
     fn caller() -> Result<User, Box<dyn Error>> {
         Ok(User::try_new(
@@ -79,7 +71,6 @@ mod tests {
         )?)
     }
 
-    /// An image backed by `file_id`.
     fn image(
         id: NumericID,
         file_id: NumericID,

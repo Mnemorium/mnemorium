@@ -1,3 +1,5 @@
+//! The `list_series_episodes` handler: list the episodes of a show season.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -10,11 +12,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLinks, hal_json};
 
-/// List the episodes of one season of a show.
-///
-/// The collection holds the episodes of a season the caller may `View`; the show
-/// is not owned and carries no visibility flag. It is returned in ascending
-/// episode index order.
 #[utoipa::path(
     get,
     operation_id = "list_series_episodes",
@@ -65,6 +62,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLi
     security(
         ("bearer_auth" = [])
     ),
+    description = "The collection holds the episodes of a season the caller may `View`; the show\nis not owned and carries no visibility flag. It is returned in ascending\nepisode index order.",
     summary = "List the episodes of a show season"
 )]
 pub(crate) async fn get_series_episode_list(

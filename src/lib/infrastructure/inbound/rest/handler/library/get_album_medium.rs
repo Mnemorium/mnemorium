@@ -1,3 +1,5 @@
+//! The `get_album_medium` handler: fetch a music medium.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -10,11 +12,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one medium of a music album by its album identifier and medium index.
-///
-/// Any authenticated caller may read a medium; the album is not owned and
-/// carries no visibility flag. The medium is scoped to the album named in the
-/// path, so a medium of another album is reported as missing.
 #[utoipa::path(
     get,
     operation_id = "get_album_medium",
@@ -65,6 +62,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may read a medium; the album is not owned and\ncarries no visibility flag. The medium is scoped to the album named in the\npath, so a medium of another album is reported as missing.",
     summary = "Fetch a music medium"
 )]
 pub(crate) async fn get_album_medium(

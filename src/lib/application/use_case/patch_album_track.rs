@@ -1,3 +1,5 @@
+//! The `PatchAlbumTrack` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -17,14 +19,11 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Use case implementation for editing the shared recording behind a track.
 pub(crate) struct PatchAlbumTrack<F> {
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> PatchAlbumTrack<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -187,7 +186,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -196,7 +194,6 @@ where
     }
 }
 
-/// Map a failed recording-name write to the use-case error.
 fn name_error(error: MusicRecordingError) -> PatchAlbumTrackError {
     match error {
         MusicRecordingError::IsrcCodeWrongLength => PatchAlbumTrackError::InvalidIsrc,
@@ -213,7 +210,6 @@ fn name_error(error: MusicRecordingError) -> PatchAlbumTrackError {
     }
 }
 
-/// Map a failed recording-ISRC write to the use-case error.
 fn isrc_error(error: MusicRecordingError) -> PatchAlbumTrackError {
     match error {
         MusicRecordingError::IsrcCodeWrongLength => {
@@ -245,10 +241,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = PatchAlbumTrack<TestFactory>;
 
-    /// The album holding one `CD` medium with one recording.
     fn album_with_track(id: NumericID) -> Result<MusicAlbum, Box<dyn Error>> {
         let recording = MusicRecording::try_new(
             5,

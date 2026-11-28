@@ -202,6 +202,8 @@ Cite a rule as `TechnicalDesign.md § 1 (Code Style Guidelines), STY-RUST-001`, 
 | `STY-RUST-121` | Error handling               | An `ApiError` message argument is a string literal, optionally wrapped by `.to_owned()`/`.to_string()`; never a rejection value, a field of one, or its `Display`/`Debug`.                                                                                                                                                                                                                                                                                                                                                             | [§ 19](#19-error-message-arguments)                              | `check_sty_rust_121`                                                                                   |
 | `STY-RUST-122` | Parameters                   | Every endpoint handler extracts the query: a handler that takes parameters declares its own `<Context>Query` deriving `Deserialize` and `IntoParams` with `serde(deny_unknown_fields)`, and a handler that takes none extracts `Query<NoParametersQuery>`. An undeclared query parameter answers `400` and applies nothing.                                                                                                                                                                                                            | [§ 20](#20-the-query-extractor)                                  | `check_sty_rust_122`                                                                                   |
 | `STY-RUST-123` | Lint policy                  | An `#[expect]`/`#![expect]` attribute, including one nested in `cfg_attr`, names only `clippy::print_stdout`, and only in `app.rs` and `seed.rs`, where the operator must read a credential the file sinks may not carry; every other lint finding is fixed in the code rather than expected, and `#[allow]` is not an alternative.                                                                                                                                                                                                    | [§ 21](#21-lint-expectations)                                    | `check_sty_rust_123`                                                                                   |
+| `STY-RUST-124` | Comments                     | A Rust comment is one of the allowlisted forms: the single `//!` file header, a `// proves: SCN-…` line, an AAA marker (`// Arrange`, `// Act`, `// Assert`, `// Act & Assert`), a `// TODO`/`// TODO(owner):` note, or a `// important:` note whose reason continues on following `//` lines. Any other `//`, `///`, `////`, `/** */` or `/*! */` comment is a finding.                                                                                                                                                               | [§ 22](#22-comments-and-file-headers)                            | `check_sty_rust_124`                                                                                   |
+| `STY-RUST-125` | Comments                     | Every Rust file opens with one brief `//!` header that explains the file and names no rule: a missing header, a header citing a rule ID, or a second `//!` block is a finding.                                                                                                                                                                                                                                                                                                                                                         | [§ 22](#22-comments-and-file-headers)                            | `check_sty_rust_125`                                                                                   |
 
 ---
 
@@ -761,13 +763,11 @@ A **module root** is a file `x.rs` with a sibling directory `x/`; the files unde
 with child modules is the import surface for them: callers import `crate::…::<root>::<Item>`, never
 `crate::…::<root>::<child>::<Item>`.
 
-A root declares its children first, each with its `///` doc, then re-exports what its callers use. Drawn from
-`src/lib/domain/port.rs`:
+A root declares its children first, then re-exports what its callers use. A child's own `//!` header says what it is;
+the `mod` declaration carries no `///` doc (`STY-RUST-124`). Drawn from `src/lib/domain/port.rs`:
 
 ```rust
-/// The audio repository port.
 mod audio_repository;
-/// The configuration source port.
 mod configuration_source;
 // [...]
 
@@ -1201,7 +1201,7 @@ private.
 - `check_sty_rust_084` in `script/rule_enforcer.sh` covers `pub(crate)` → private, the step rustc cannot see: a
   `pub(crate)` item used by one file is still "used", so neither a lint nor `dead_code` reports its width. The check
   reads "another module names it" as an identifier occurrence in another file, comments excluded. The approximation
-  over-exposes rather than under-exposes — a name mentioned in another module's doc comment reads as a use — and the
+  over-exposes rather than under-exposes — a name mentioned in another module's comment reads as a use — and the
   compiler catches the opposite direction.
 
 A `#[cfg_attr(test, mockall::automock)]` attribute generates a `pub` `Mock*` type. `unreachable_pub` does not report it
@@ -1217,8 +1217,8 @@ surface turns them on, and each finding is settled here rather than by widening 
 - `clippy::pattern_type_mismatch` is not enabled. It rejects the match-ergonomics arms the crate uses
   (`match &candidate { Candidate::Album(group) => … }`), and every rewrite that satisfies it trips `ref_patterns` or
   `needless_borrowed_reference`; enabling it would trade one suppression for three.
-- `clippy::missing_docs_in_private_items` is satisfied, not allowed: every module declaration carries a `///` doc and
-  every private field and variant carries one.
+- `clippy::missing_docs_in_private_items` is not enabled: `STY-RUST-124` bans item documentation, so every item carries
+  a `//!` file header above it and no `///` of its own.
 
 **Before and after.** The `after` lines of both examples are the source today, drawn from
 `src/lib/domain/model/movie.rs` and `src/lib/infrastructure/inbound/rest/handler/library/get_movie.rs`:
@@ -1261,7 +1261,6 @@ A complete declaration:
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-/// Document-scoped members of the Notes HTTP API.
 #[derive(utoipa::OpenApi)]
 #[openapi(
     tags(
@@ -1270,18 +1269,11 @@ use utoipa_axum::routes;
 )]
 struct ApiDoc;
 
-/// Register the context's routes. Each handler carries its path and its path
-/// item, so `utoipa-axum` derives the axum route and the specification from one
-/// declaration.
 fn note_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(create_note, get_note, list_notes))
 }
 
-/// Create a note.
-///
-/// Returns the created note, `400` if the payload is not valid
-/// and `401` if the caller is unauthenticated.
 #[utoipa::path(
     post,
     operation_id = "create_note",
@@ -1324,6 +1316,7 @@ fn note_routes() -> OpenApiRouter<AppState> {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Returns the created note, `400` if the payload is not valid and `401` if the caller is unauthenticated.",
     summary = "Create a new note"
 )]
 pub async fn create_note() -> axum::response::Json<CreateNoteResponse> {
@@ -1336,9 +1329,6 @@ An endpoint that is deliberately public declares an empty security requirement i
 Drawn from `src/lib/infrastructure/inbound/rest/handler/get_health.rs`:
 
 ```rust
-/// Check the service health.
-///
-/// Returns `200` with the current health status when the service is running.
 #[utoipa::path(
     get,
     operation_id = "get_health",
@@ -1351,6 +1341,7 @@ Drawn from `src/lib/infrastructure/inbound/rest/handler/get_health.rs`:
         (status = OK, body = HealthResponse, description = "Service is healthy"),
     ),
     security(()),
+    description = "Returns `200` with the current health status when the service is running.",
     summary = "Check service health"
 )]
 pub async fn get_health() -> axum::response::Json<HealthResponse> {
@@ -1402,18 +1393,14 @@ A dedicated `IntoParams` struct reused by several handlers:
 use serde::Deserialize;
 use utoipa::IntoParams;
 
-/// List notes, paginated.
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct ListNotesQuery {
-    /// Maximum number of notes to return.
     #[param(maximum = 100, minimum = 1, default = 20)]
     pub limit: u32,
 
-    /// Offset of the first note to return.
     #[param(minimum = 0, default = 0)]
     pub offset: u32,
 
-    /// Only return notes matching this title.
     #[param(min_length = 1, max_length = 128)]
     pub title: Option<String>,
 }
@@ -1496,16 +1483,14 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One note and its rendered content.")]
 pub struct NoteResponse {
-    /// Unique note identifier.
     #[schema(read_only, format = "uuid", example = json!("2lJT"))]
     pub id: String,
 
-    /// Note title.
     #[schema(min_length = 1, max_length = 128, example = json!("Habit tracking"))]
     pub title: String,
 
-    /// Note content.
     #[schema(min_length = 1, max_length = 65536)]
     pub body: String,
 }
@@ -1536,11 +1521,9 @@ use utoipa::openapi::Example;
     value = json!({"title": "Todo", "body": "x"}),
 ))]
 pub struct CreateNoteRequest {
-    /// Note title.
     #[schema(min_length = 1, max_length = 128)]
     pub title: String,
 
-    /// Note content.
     #[schema(min_length = 1, max_length = 65536)]
     pub body: String,
 }
@@ -1711,22 +1694,19 @@ the root under `items`.
 Drawn from `src/lib/infrastructure/inbound/rest/handler/library.rs`:
 
 ```rust
-/// The partial film representations embedded in a catalog page.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The partial film representations embedded in a catalog page.")]
 #[non_exhaustive]
 pub(crate) struct MovieEmbedded {
-    /// The films of the returned page.
     pub items: Vec<MovieSummary>,
 }
 
-/// Films matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Films matching the requested filters.")]
 #[non_exhaustive]
 pub(crate) struct MovieListResponse {
-    /// The partial films of the returned page.
     #[serde(rename = "_embedded")]
     pub embedded: MovieEmbedded,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: MovieListLinks,
 }
@@ -1768,17 +1748,16 @@ declares nothing to publish; it exists only to reject.
 Drawn from `src/lib/infrastructure/inbound/rest/handler.rs`:
 
 ```rust
-/// The query a business operation with no query parameters accepts.
 #[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoParametersQuery {
-    /// No parameter is declared. The skipped marker keeps the type a struct an
-    /// empty query still deserializes into, and is never published.
     #[serde(skip)]
     #[param(ignore)]
     _private: (),
 }
 ```
+
+The skipped marker keeps the type a struct an empty query still deserializes into, and it is never published.
 
 #### 21. Lint expectations
 
@@ -1801,6 +1780,42 @@ is not a way around it: `clippy::allow_attributes` turns an outer `allow` into t
 
 `check_sty_rust_123` fails on an expectation that names another lint, and on a `clippy::print_stdout` expectation
 outside the two files above. It reads parsed attributes, so a `.expect(...)`/`.unwrap()` call is never an expectation.
+
+The crate-level lint set records the trade-off `STY-RUST-124`/`STY-RUST-125` make: a Rust file carries no item
+documentation, so `missing_docs_in_private_items` is not enabled. `pedantic`'s `missing_errors_doc` and
+`missing_panics_doc` are switched off for the same reason — they require `# Errors`/`# Panics` sections only item
+documentation can carry. The documentation lints that remain (`doc_markdown`, `doc_paragraphs_missing_punctuation`,
+`doc_lazy_continuation`, `doc_overindented_list_items`, `empty_line_after_doc_comments`) now govern only the `//!` file
+header, which is still documentation. The safety lints stay enabled even though no `unsafe` block exists.
+
+#### 22. Comments and file headers
+
+A Rust file carries exactly one `//!` header at its top — before any `#![...]` inner attribute — and no other
+documentation comment. The header is a short paragraph that says what the file is for; it names no rule ID and no
+scenario ID, because a rule citation inside a header drifts from the rulebook row that is the citation's source of
+truth.
+
+Everything else a comment may say is a marker:
+
+| Marker                                                 | Meaning                                                                                                                      |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `// proves: SCN-…`                                     | Sits above a test's first attribute and names the scenario the test proves.                                                  |
+| `// Arrange`, `// Act`, `// Assert`, `// Act & Assert` | The AAA section of a test. The marker is a single line; a multi-line explanation uses a `// important:` note instead.        |
+| `// TODO` or `// TODO(owner): …`                       | Known follow-up work. The reason may continue on following `//` lines.                                                       |
+| `// important: <reason>`                               | A non-obvious decision a reader cannot infer from the code. The reason is required and may continue on following `//` lines. |
+
+A `// important:` note may cite a rule or requirement ID; the header may not. Plain prose comments (`// this does X`),
+`///` item documentation, `////`, `/** */` and `/*! */` have no allowed form: the marker list is closed. A continuation
+line is allowed only when the contiguous comment run it belongs to carries a `// important:` or `// TODO` marker.
+
+Clippy cannot enforce this: comments are not lint targets, and the doc lints reason about rendered documentation, not
+about which comments exist. `rule/sty-rust-124.yml` extracts every comment the allowlist rejects, and
+`check_sty_rust_124` decides the continuation-line case with the file in hand. `rule/sty-rust-125.yml` reports a file
+with no header and a header that cites a rule.
+
+The permission wire vocabulary is documentation, not a comment concern: `docs/Permissions.md` is its source of truth and
+the OpenAPI descriptions carry it at the wire boundary. The media vocabulary is considered self-explanatory and carries
+no separate guide.
 
 ### SQL
 

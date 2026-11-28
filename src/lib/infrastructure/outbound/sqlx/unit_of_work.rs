@@ -1,3 +1,5 @@
+//! The SQLite unit of work.
+
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use crate::domain::port::{
@@ -15,20 +17,13 @@ use crate::infrastructure::outbound::sqlx::{
     SqlxUserRepository, SqlxVideoRepository,
 };
 
-/// Statement opening a write-intent transaction.
-///
-/// `BEGIN IMMEDIATE` takes the write lock up front, so a concurrent writer
-/// queues on the busy timeout instead of failing on a stale snapshot.
 const BEGIN_IMMEDIATE: &str = "BEGIN IMMEDIATE";
 
-/// Unit of work backed by a single `SQLite` transaction.
 pub(crate) struct SqlxUnitOfWork {
-    /// Transaction shared by every repository the unit of work exposes.
     transaction: Transaction<'static, Sqlite>,
 }
 
 impl SqlxUnitOfWork {
-    /// Borrow the transaction backing this unit of work.
     fn transaction(&mut self) -> &mut Transaction<'static, Sqlite> {
         &mut self.transaction
     }
@@ -122,14 +117,11 @@ impl UnitOfWork for SqlxUnitOfWork {
     }
 }
 
-/// Factory opening [`SqlxUnitOfWork`] instances from a `SQLite` pool.
 pub(crate) struct SqlxUnitOfWorkFactory {
-    /// Connection pool the transactions are acquired from.
     pool: SqlitePool,
 }
 
 impl SqlxUnitOfWorkFactory {
-    /// Create a new factory bound to `pool`.
     #[must_use]
     pub(crate) fn new(pool: SqlitePool) -> Self {
         Self { pool }

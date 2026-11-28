@@ -1,3 +1,5 @@
+//! The `ResolveVideoMetadata` use case.
+
 use crate::domain::model::{Action, ResourceKind, ResourceRef};
 
 use crate::application::authorization::authorize;
@@ -15,25 +17,12 @@ use crate::domain::port::{
     UserUnitOfWork, VideoMetadataProvider,
 };
 
-/// Use case implementation for resolving one video target's metadata.
-///
-/// The use case owns the availability rule: with no configured provider it
-/// reports [`ResolveVideoMetadataError::Unavailable`], which is distinct from a
-/// provider that does not know the target. It also rejects a provider response
-/// that names another kind, or another episode position, than the target asked
-/// for, so a routed lookup can never publish another item's metadata. It
-/// resolves once through the configured provider and never persists or logs the
-/// target. It is guarded by `ViewMetadata` on the catalogue: the resolution addresses no
-/// catalogue resource, so a denial conceals the whole surface.
 pub(crate) struct ResolveVideoMetadata<F, P> {
-    /// Configured provider chain, absent when video identification is unavailable.
     metadata_provider: Option<Arc<P>>,
-    /// Factory opening the unit of work wrapping the caller load and the lookup.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: VideoMetadataProvider> ResolveVideoMetadata<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, metadata_provider: Option<Arc<P>>) -> Self {
         Self {
@@ -85,9 +74,6 @@ where
                     .next()
                     .ok_or(ResolveVideoMetadataError::NoSuchCaller)?;
 
-                // The denial is a security decision the use case owns, so it logs
-                // the catalogued `authz_failed` event (`OBS-002`, `OBS-006`); the
-                // caller still receives the concealed not-found result.
                 authorize(
                     &mut unit_of_work.resources(),
                     &caller,
@@ -140,7 +126,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -163,22 +148,16 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// The caller every test resolves for.
     const CALLER_ID: i64 = 1;
 
     type UseCase = ResolveVideoMetadata<TestFactory, MockVideoMetadataProvider>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
-    /// Build a use case over the given caller and permission repositories.
     fn use_case_with(
         users: MockUserRepository,
         resources: MockResourceRepository,
@@ -200,19 +179,16 @@ mod tests {
         }
     }
 
-    /// A reference to a film at TMDB.
     #[fixture]
     fn reference() -> ExternalRef {
         ExternalRef::new(ProviderId::Tmdb, "27205".to_owned())
     }
 
-    /// The film target every film test resolves.
     #[fixture]
     fn movie_target() -> Target {
         Target::Movie(reference())
     }
 
-    /// Film metadata for `Inception`.
     #[fixture]
     fn movie_metadata() -> MediaMetadata {
         MediaMetadata::Movie {
@@ -225,7 +201,6 @@ mod tests {
         }
     }
 
-    /// Episode metadata for the addressed position.
     fn episode_metadata(season: u32, episode: u32) -> MediaMetadata {
         MediaMetadata::Episode {
             air_date: NaiveDate::from_ymd_opt(1990, 4, 8),

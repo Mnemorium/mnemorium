@@ -1,3 +1,5 @@
+//! The `get_image` handler: fetch a typed image.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
@@ -18,50 +20,37 @@ use crate::infrastructure::inbound::rest::{
     ApiError, AppState, CacheControlHeader, ErrorBody, Link, hal_json,
 };
 
-/// HAL links exposed by a typed-image representation.
-///
-/// The `self` link addresses the image and `file` names the stored file it
-/// backs.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a typed-image representation.\n\nThe `self` link addresses the image and `file` names the stored file it\nbacks."
+)]
 #[non_exhaustive]
 struct ImageLinks {
-    /// Link to the image's playable content.
     pub content: Link,
-    /// Link to the stored file backing the image.
     pub file: Link,
-    /// Link to the image resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
-/// Representation of a typed image.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Representation of a typed image.")]
 #[non_exhaustive]
 struct ImageResponse {
-    /// Date at which the image was created, as `YYYY-MM-DD`.
     #[schema(example = json!("2026-01-01"))]
     #[schema(format = "date", example = json!("2026-01-01"))]
     pub created_date: String,
-    /// Identifier of the stored file backing the image.
     pub file_id: NumericID,
-    /// Height of the image, in pixels.
     pub height_px: i64,
-    /// Unique identifier of the image.
     pub id: NumericID,
-    /// Links to the image and its backing file.
     #[serde(rename = "_links")]
     pub links: ImageLinks,
-    /// Name of the image.
     #[schema(example = json!("cover.png"))]
     pub name: String,
-    /// Orientation of the image.
     pub orientation: Orientation,
-    /// Width of the image, in pixels.
     pub width_px: i64,
 }
 
 impl ImageResponse {
-    /// Map a fetched image onto its HTTP representation.
     #[must_use]
     pub(crate) fn from_response(response: &GetImageResponseData) -> Self {
         Self {
@@ -81,7 +70,6 @@ impl ImageResponse {
     }
 }
 
-/// Map a fetch-image error to its API error.
 impl From<GetImageError> for ApiError {
     fn from(err: GetImageError) -> Self {
         match err {
@@ -92,10 +80,6 @@ impl From<GetImageError> for ApiError {
     }
 }
 
-/// Fetch one typed image by its identifier.
-///
-/// The image follows the read rule of the resource that owns its file. An
-/// unknown image and an unreadable image answer the same `404 Not Found`.
 #[utoipa::path(
     get,
     operation_id = "get_image",
@@ -140,6 +124,7 @@ impl From<GetImageError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The image follows the read rule of the resource that owns its file. An\nunknown image and an unreadable image answer the same `404 Not Found`.",
     summary = "Fetch a typed image"
 )]
 pub(crate) async fn get_image(

@@ -1,3 +1,5 @@
+//! The `delete_upload` handler: cancel an upload session.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -8,7 +10,6 @@ use crate::infrastructure::inbound::rest::handler::NoParametersQuery;
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Map a cancel-upload error to its API error.
 impl From<CancelUploadError> for ApiError {
     fn from(err: CancelUploadError) -> Self {
         match err {
@@ -20,15 +21,6 @@ impl From<CancelUploadError> for ApiError {
     }
 }
 
-/// Cancel a pending upload session.
-///
-/// The upload identifier is carried by the path; there is no request body. The
-/// session's staged content and its record are deleted and the endpoint answers
-/// `204 No Content`. A finished session's content is already the caller's
-/// library content, so cancelling it is a `409 Conflict` and deletes nothing; a
-/// session being verified is mid-completion and is a conflict too. An unknown
-/// or unowned session answers `404 Not Found`, indistinguishable from each
-/// other, and a session already cancelled answers `404` as well.
 #[utoipa::path(
     delete,
     operation_id = "delete_upload",
@@ -76,6 +68,7 @@ impl From<CancelUploadError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The upload identifier is carried by the path; there is no request body. The\nsession's staged content and its record are deleted and the endpoint answers\n`204 No Content`. A finished session's content is already the caller's\nlibrary content, so cancelling it is a `409 Conflict` and deletes nothing; a\nsession being verified is mid-completion and is a conflict too. An unknown\nor unowned session answers `404 Not Found`, indistinguishable from each\nother, and a session already cancelled answers `404` as well.",
     summary = "Cancel an upload session"
 )]
 pub(crate) async fn delete_upload(

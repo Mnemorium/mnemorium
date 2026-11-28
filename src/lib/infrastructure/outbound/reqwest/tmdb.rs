@@ -22,121 +22,84 @@ use crate::infrastructure::outbound::reqwest::{
     read_payload, request_url,
 };
 
-/// Base address of the TMDB API.
 const DEFAULT_BASE_URL: &str = "https://api.themoviedb.org/3";
 
-/// Base address of the TMDB image CDN.
 const DEFAULT_ARTWORK_BASE_URL: &str = "https://image.tmdb.org/t/p/w500";
 
-/// Hosts TMDB serves poster artwork from.
 const TMDB_ARTWORK_HOSTS: &[&str] = &["image.tmdb.org"];
 
-/// Security-event operation name owned by the TMDB adapter.
 const OPERATION: &str = "video_metadata";
 
-/// One country entry of a TMDB detail payload.
 #[derive(Debug, Deserialize)]
 struct CountryPayload {
-    /// ISO 3166-1 alpha-2 code the film was produced in.
     iso_3166_1: String,
 }
 
-/// One detail payload, for a film, a show or an episode.
 #[derive(Debug, Deserialize)]
 struct DetailPayload {
-    /// Air date of an episode.
     #[serde(default)]
     air_date: Option<String>,
-    /// Date the show first aired.
     #[serde(default)]
     first_air_date: Option<String>,
-    /// Genres the work is associated with.
     #[serde(default)]
     genres: Vec<GenrePayload>,
-    /// Title of a show or an episode.
     #[serde(default)]
     name: Option<String>,
-    /// Countries of origin of a show.
     #[serde(default)]
     origin_country: Vec<String>,
-    /// Plot summary.
     #[serde(default)]
     overview: Option<String>,
-    /// Path of the poster on the image CDN.
     #[serde(default)]
     poster_path: Option<String>,
-    /// Countries of origin of a film.
     #[serde(default)]
     production_countries: Vec<CountryPayload>,
-    /// Date the film was released.
     #[serde(default)]
     release_date: Option<String>,
-    /// Path of the episode still on the image CDN.
     #[serde(default)]
     still_path: Option<String>,
-    /// Title of a film.
     #[serde(default)]
     title: Option<String>,
 }
 
-/// One genre entry of a TMDB payload.
 #[derive(Debug, Deserialize)]
 struct GenrePayload {
-    /// Genre name as TMDB spells it.
     name: String,
 }
 
-/// One search hit of a TMDB payload.
 #[derive(Debug, Deserialize)]
 struct SearchHit {
-    /// Date the show first aired.
     #[serde(default)]
     first_air_date: Option<String>,
-    /// Identifier TMDB issued for the work.
     id: u64,
-    /// Title of a show.
     #[serde(default)]
     name: Option<String>,
-    /// Date the film was released.
     #[serde(default)]
     release_date: Option<String>,
-    /// Title of a film.
     #[serde(default)]
     title: Option<String>,
 }
 
-/// The results of one TMDB search.
 #[derive(Debug, Deserialize)]
 struct SearchPayload {
-    /// Hits the search returned, in TMDB's order.
     #[serde(default)]
     results: Vec<SearchHit>,
 }
 
-/// Video metadata provider backed by the TMDB API.
 pub(crate) struct TmdbVideoMetadataProvider {
-    /// API key the request carries.
     api_key: String,
-    /// Client downloading the artwork under the adapter's policy.
     artwork: ArtworkClient,
-    /// Base address the poster paths are resolved against.
     artwork_base_url: String,
-    /// Base address of the API.
     base_url: String,
-    /// Client carrying the request timeout.
     client: Client,
-    /// Whether the key is a v4 read token, sent as a bearer credential.
     use_bearer: bool,
 }
 
 impl TmdbVideoMetadataProvider {
-    /// Emit the owning layer's event for `error` and return it unchanged.
     fn fault(error: ExternalServiceError) -> ExternalServiceError {
         log_provider_fault(OPERATION, error.classification());
         error
     }
 
-    /// Create a provider talking to the production endpoints.
     #[must_use]
     pub(crate) fn new(api_key: String) -> Self {
         Self::with_endpoints(
@@ -147,10 +110,6 @@ impl TmdbVideoMetadataProvider {
         )
     }
 
-    /// Build the request for `path`, carrying the configured credential.
-    ///
-    /// A v3 key is appended to the query pairs; a v4 read token is sent as a
-    /// bearer credential.
     fn request(&self, path: &str, pairs: &[(&str, &str)]) -> Option<RequestBuilder> {
         let mut all: Vec<(&str, &str)> = pairs.to_vec();
         if !self.use_bearer {
@@ -165,8 +124,6 @@ impl TmdbVideoMetadataProvider {
         })
     }
 
-    /// Replace the artwork client, so a test can stand the image CDN in for
-    /// `wiremock`.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn with_artwork_client(mut self, artwork: ArtworkClient) -> Self {
@@ -174,10 +131,6 @@ impl TmdbVideoMetadataProvider {
         self
     }
 
-    /// Create a provider with every address and the timeout as inputs.
-    ///
-    /// The artwork base is a separate input so a test can stand the image CDN
-    /// in for `wiremock` too.
     #[must_use]
     pub(crate) fn with_endpoints(
         api_key: String,
@@ -185,8 +138,6 @@ impl TmdbVideoMetadataProvider {
         artwork_base_url: String,
         timeout: Duration,
     ) -> Self {
-        // A v4 read token is a dotted JWT; a v3 key is a plain identifier and is
-        // sent in the query string.
         let use_bearer = api_key.contains('.');
         let client = Client::builder()
             .timeout(timeout)
@@ -355,7 +306,6 @@ impl VideoMetadataProvider for TmdbVideoMetadataProvider {
     }
 }
 
-/// Return the first uppercase ISO alpha-2 code among `codes`.
 fn first_alpha2<'code>(codes: impl IntoIterator<Item = &'code str>) -> Option<String> {
     codes.into_iter().find_map(|code| {
         let trimmed = code.trim();
@@ -364,7 +314,6 @@ fn first_alpha2<'code>(codes: impl IntoIterator<Item = &'code str>) -> Option<St
     })
 }
 
-/// Map TMDB's genre names onto the shared vocabulary, canonically ordered.
 fn mapped_genres(entries: &[GenrePayload]) -> Vec<Genre> {
     let mut genres = Vec::with_capacity(entries.len());
     let mut unmatched: u64 = 0;
@@ -387,7 +336,6 @@ fn mapped_genres(entries: &[GenrePayload]) -> Vec<Genre> {
     genres
 }
 
-/// Parse an ISO date, treating an absent or placeholder value as absent.
 fn parse_date(value: Option<&str>) -> Option<NaiveDate> {
     let text = value?;
     if text.is_empty() || text == "N/A" {
@@ -410,47 +358,33 @@ mod tests {
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// The film search payload `wiremock` serves.
     const SEARCH_MOVIE: &str = include_str!("fixtures/tmdb/search_movie.json");
 
-    /// The show search payload `wiremock` serves.
     const SEARCH_SERIES: &str = include_str!("fixtures/tmdb/search_series.json");
 
-    /// The empty search payload `wiremock` serves.
     const SEARCH_EMPTY: &str = include_str!("fixtures/tmdb/search_empty.json");
 
-    /// The film detail payload `wiremock` serves.
     const MOVIE: &str = include_str!("fixtures/tmdb/movie.json");
 
-    /// The show detail payload `wiremock` serves.
     const SERIES: &str = include_str!("fixtures/tmdb/series.json");
 
-    /// The episode detail payload `wiremock` serves.
     const EPISODE: &str = include_str!("fixtures/tmdb/episode.json");
 
-    /// The film detail payload carrying a genre outside the vocabulary.
     const MOVIE_UNKNOWN_GENRE: &str = include_str!("fixtures/tmdb/movie_unknown_genre.json");
 
-    /// The film detail payload whose poster address carries a sentinel.
     const MOVIE_SENTINEL_ARTWORK: &str = include_str!("fixtures/tmdb/movie_sentinel_artwork.json");
 
-    /// The film detail payload that reports no release date.
     const MOVIE_ABSENT_DATE: &str = include_str!("fixtures/tmdb/movie_absent_date.json");
 
-    /// The film detail payload whose country is not an ISO alpha-2 code.
     const MOVIE_UNMAPPABLE_COUNTRY: &str =
         include_str!("fixtures/tmdb/movie_unmappable_country.json");
 
-    /// The 1×1 image `wiremock` serves as artwork.
     const ARTWORK: &[u8] = include_bytes!("fixtures/artwork/pixel.png");
 
-    /// Timeout the adapter tests give one request.
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-    /// The sentinel key every test configures, so a leak is detectable.
     const SENTINEL: &str = "SENTINEL_TMDB_KEY";
 
-    /// A provider pointed at `server`, with the artwork host allowed.
     fn provider(server: &MockServer, timeout: Duration) -> TmdbVideoMetadataProvider {
         TmdbVideoMetadataProvider::with_endpoints(
             SENTINEL.to_owned(),
@@ -461,7 +395,6 @@ mod tests {
         .with_artwork_client(ArtworkClient::for_test("127.0.0.1"))
     }
 
-    /// Mount a JSON answer on `route`.
     async fn mount_json(server: &MockServer, route: &str, body: &str) {
         Mock::given(method("GET"))
             .and(path(route))
@@ -470,12 +403,6 @@ mod tests {
             .await;
     }
 
-    /// The query a test searches for.
-    ///
-    /// # Errors
-    ///
-    /// Returns the constructor's error when the title is empty, which no test
-    /// passes.
     fn query(
         kind: VideoKind,
         title: &str,

@@ -1,3 +1,5 @@
+//! The `UpdateMusicGroup` use case.
+
 use crate::application::authorization::authorize;
 use crate::application::{FieldUpdate, cover_is_viewable};
 use crate::domain::model::{ResourceKind, ResourceRef};
@@ -19,14 +21,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// Use case implementation for updating a music group.
 pub(crate) struct UpdateMusicGroup<F> {
-    /// Factory opening the unit of work wrapping the update.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> UpdateMusicGroup<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -179,8 +178,6 @@ where
                             RepositoryError::Conflict | RepositoryError::DataIntegrityViolation => {
                                 UpdateMusicGroupError::Conflict
                             }
-                            // Every other variant maps to `Unknown`; naming them
-                            // keeps a new port variant a compile error here.
                             RepositoryError::AlreadyExist
                             | RepositoryError::ConcurrencyConflict
                             | RepositoryError::OperationFailed
@@ -205,7 +202,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -231,10 +227,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = UpdateMusicGroup<TestFactory>;
 
-    /// Build a group named `name` with an optional cover.
     fn group(
         id: NumericID,
         name: &str,

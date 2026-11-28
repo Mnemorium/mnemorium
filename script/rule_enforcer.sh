@@ -205,6 +205,8 @@ RULES=(
 	"STY-RUST-121:check_sty_rust_121"
 	"STY-RUST-122:check_sty_rust_122"
 	"STY-RUST-123:check_sty_rust_123"
+	"STY-RUST-124:check_sty_rust_124"
+	"STY-RUST-125:check_sty_rust_125"
 )
 
 # --- Rulebook ---------------------------------------------------------------
@@ -2434,7 +2436,7 @@ check_sty_rust_082() {
 				"$id" "$file" "$line" "$name" "$(printf '%s' "${unit_suffixes[*]}" | tr ' ' '/')" >&2
 			result=1
 		fi
-		# e. A bare decimal of 10 000 or more groups with `_`; a multiple of 1024 is written as arithmetic; a numeric-as-string states the numeric value in its doc comment.
+		# e. A bare decimal of 10 000 or more groups with `_`; a multiple of 1024 is written as arithmetic; a numeric-as-string states the numeric value in a preceding comment.
 		if [[ $value =~ ^[0-9]+$ ]]; then
 			number="$value"
 			count="${#number}"
@@ -2451,12 +2453,12 @@ check_sty_rust_082() {
 		if [[ $value =~ ^\"[0-9]+\"$ ]]; then
 			number="$(printf '%s' "$value" | tr -cd '0-9')"
 			doc="$(sed -n "1,$((line - 1))p" -- "$file" |
-				awk '{ lines[NR] = $0 } END { last = NR; while (last > 0 && lines[last] !~ /^[[:space:]]*\/\/\//) last--; first = last; while (first > 0 && lines[first] ~ /^[[:space:]]*\/\/\//) first--; for (i = first + 1; i <= last; i++) print lines[i] }' |
+				awk '{ lines[NR] = $0 } END { last = NR; while (last > 0 && lines[last] !~ /^[[:space:]]*\/\//) last--; first = last; while (first > 0 && lines[first] ~ /^[[:space:]]*\/\//) first--; for (i = first + 1; i <= last; i++) print lines[i] }' |
 				tr -cd '0-9')"
 			case "$doc" in
 			*"$number"*) ;;
 			*)
-				printf 'error: %s: %s:%s: %s is the numeric string %s; state the numeric value in its doc comment\n' \
+				printf 'error: %s: %s:%s: %s is the numeric string %s; state the numeric value in a preceding comment\n' \
 					"$id" "$file" "$line" "$name" "$value" >&2
 				result=1
 				;;
@@ -6022,6 +6024,51 @@ check_sty_rust_123() {
 
 	return "$result"
 }
+
+# check_sty_rust_124 — a Rust comment is one of the allowlisted forms (TechnicalDesign.md § 1,
+# STY-RUST-124): the file header `//!`, a `// proves:` line, an AAA marker, a `// TODO` or a
+# `// important:` note. sty-rust-124 extracts every comment the allowlist rejects; a plain `//` line
+# that continues an `important:` or `TODO` note is allowed here, because the note's first line is the
+# one the extraction rule matches and a continuation belongs to it.
+check_sty_rust_124() {
+	local id="STY-RUST-124"
+	local matches file line text allowed result=0
+
+	need_dir "$id" src || return 1
+
+	matches="$(scan_json "$id" src)" || return 1
+	[ -n "$matches" ] || return 0
+
+	while IFS=$'\t' read -r file line text; do
+		[ -n "$file" ] || continue
+		allowed="$(awk -v target="$line" '
+			{ line[NR] = $0 }
+			END {
+				start = target
+				while (start > 1 && line[start - 1] ~ /^[[:space:]]*\/\// && line[start - 1] !~ /^[[:space:]]*\/\/(!|\/)/) start--
+				allowed = 0
+				for (j = start; j <= target; j++) {
+					if (line[j] ~ /^[[:space:]]*\/\/[[:space:]]*(important:|TODO(\([^)]*\))?:)/) allowed = 1
+					else if (line[j] ~ /^[[:space:]]*\/\/[[:space:]]*(Arrange|Act|Assert)([[:space:]]|$)/) allowed = 0
+					else if (line[j] ~ /^[[:space:]]*\/\/[[:space:]]*proves:/) allowed = 0
+				}
+				print allowed
+			}' "$file")"
+		if [ "$allowed" != "1" ]; then
+			printf 'error: %s: %s:%s: comment is not in the allowlist: %s\n' \
+				"$id" "$file" "$line" "$text" >&2
+			result=1
+		fi
+	done < <(printf '%s\n' "$matches" |
+		jq -r '[.file, ((.range.start.line + 1) | tostring), (.text | gsub("\\s+"; " "))] | @tsv')
+
+	return "$result"
+}
+
+# check_sty_rust_125 — every Rust file opens with a brief `//!` header that names no rule
+# (TechnicalDesign.md § 1, STY-RUST-125). A missing header and a header that cites a rule ID are both
+# errors.
+check_sty_rust_125() { scan_short STY-RUST-125 src; }
 
 # check_arch_001 — the hexagonal dependency direction: dependencies point inward only, `domain` ← `application` ← `infrastructure` (ARCH-001).
 check_arch_001() {

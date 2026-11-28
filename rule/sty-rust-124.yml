@@ -1,0 +1,15 @@
+---
+id: sty-rust-124
+language: Rust
+severity: hint
+message: comment is not in the allowlist
+rule:
+  any:
+    - kind: line_comment
+    - kind: block_comment
+  not:
+    any:
+      - regex: '^//!'
+      - regex: '^// proves: SCN-[A-Z0-9-]+'
+      - regex: '^//\s*(Arrange|Act|Assert)\b'
+      - regex: '^//\s*(TODO(\([^)]*\))?|important):'

@@ -1,3 +1,5 @@
+//! The instance-state file store.
+
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata, OpenOptions, Permissions, metadata, rename};
 use std::future::{Future, ready};
@@ -10,52 +12,27 @@ use tracing::{error, warn};
 use crate::domain::model::InstanceState;
 use crate::domain::port::{InstanceStateStore, InstanceStateStoreError};
 
-/// Format version this build writes and understands.
 const STATE_FORMAT_VERSION: u32 = 1;
 
-/// Largest identity document this build will decode, in bytes.
 const MAX_STATE_FILE_BYTES: usize = 4096;
 
-/// Read limit handed to the reader: one byte past the cap, so an oversized
-/// document is detected before it is decoded.
 const READ_LIMIT_BYTES: u64 = 4097;
 
-/// Mode of the identity file and its lock file.
-///
-/// The identity holds the key material every password hash and every token
-/// depends on, so only the account the server runs as may read or write it.
 const STATE_FILE_MODE: u32 = 0o600;
 
-/// File-backed instance identity store.
-///
-/// The artifact is a small versioned YAML document. The adapter owns the file
-/// struct, so the format version never reaches the domain model. Writes are
-/// atomic (temp file, `sync_all`, rename, directory sync), and creation is
-/// guarded by an exclusive lock on a sibling `.lock` file so two processes
-/// starting against the same fresh instance cannot each persist a different
-/// identity.
 #[derive(Debug)]
 pub(crate) struct FileInstanceStateStore {
-    /// Path of the identity document.
     path: PathBuf,
 }
 
-/// How a persisted identity's privacy is judged before it is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Privacy {
-    /// The file is regular, owned by the server account and owner-only.
     Private,
-    /// The file is not a regular file, or another account owns it.
     Refuse,
-    /// The file is regular and owned by the server account, but its mode is wider.
     Repair,
 }
 
 impl FileInstanceStateStore {
-    /// Return the directory holding the identity file.
-    ///
-    /// The parent of a bare file name is the empty path, which does not open:
-    /// a relative `state.yaml` therefore resolves to the working directory.
     fn directory(&self) -> &Path {
         self.path
             .parent()
@@ -63,31 +40,12 @@ impl FileInstanceStateStore {
             .unwrap_or_else(|| Path::new("."))
     }
 
-    /// Require the opened identity file to be private to the account that owns
-    /// the working directory, tightening a wider mode to `0600` before reading.
-    ///
-    /// The check runs on the opened descriptor, so a symlink or a file swap
-    /// between the check and the read cannot bypass it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InstanceStateStoreError::Insecure`] when the file is not a
-    /// regular file, is owned by another account, or its mode cannot be changed.
     fn ensure_private(&self, file: &File) -> Result<(), InstanceStateStoreError> {
         self.ensure_private_with(file, |opened| {
             opened.set_permissions(Permissions::from_mode(STATE_FILE_MODE))
         })
     }
 
-    /// Apply the privacy rule, delegating the mode repair to `repair`.
-    ///
-    /// The seam lets the adapter test prove that a mode the server cannot
-    /// repair fails startup, without a file system the test cannot create.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InstanceStateStoreError::Insecure`] when the file is not a
-    /// regular file, is owned by another account, or `repair` fails.
     fn ensure_private_with<R>(&self, file: &File, repair: R) -> Result<(), InstanceStateStoreError>
     where
         R: FnOnce(&File) -> Result<(), Error>,
@@ -112,8 +70,6 @@ impl FileInstanceStateStore {
         }
     }
 
-    /// Map an I/O failure onto the port error, logging the catalogued
-    /// `port_fault` with the classification only (`OBS-002`, `OBS-003`).
     fn map_io_error(failure: Error, operation: &str) -> InstanceStateStoreError {
         let kind = failure.kind();
         error!(
@@ -126,19 +82,11 @@ impl FileInstanceStateStore {
         InstanceStateStoreError::OperationFailed(anyhow::Error::new(failure))
     }
 
-    /// Create a new store persisting the identity at `path`.
     #[must_use]
     pub(crate) fn new(path: PathBuf) -> Self {
         Self { path }
     }
 
-    /// Read the identity document, reporting a missing file as `None` and
-    /// rejecting a document larger than the cap before decoding it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file cannot be read or exceeds the cap, and
-    /// when the opened file is not private to the server account.
     fn read(&self) -> Result<Option<String>, InstanceStateStoreError> {
         let file = match File::open(&self.path) {
             Ok(file) => file,
@@ -179,14 +127,6 @@ impl FileInstanceStateStore {
         )
     }
 
-    /// Persist `state` under an exclusive lock, refusing to replace an identity
-    /// another process created first.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InstanceStateStoreError::Conflict`] when an identity already
-    /// exists, and an error when the lock cannot be taken or the document
-    /// cannot be serialized or written.
     fn save_locked(&self, state: &InstanceState) -> Result<(), InstanceStateStoreError> {
         let lock_path = self.sibling(".lock");
         let lock = OpenOptions::new()
@@ -210,7 +150,6 @@ impl FileInstanceStateStore {
         self.write_atomic(&contents)
     }
 
-    /// Build the sibling path carrying `suffix` after the file name.
     fn sibling(&self, suffix: &str) -> PathBuf {
         let mut name = self
             .path
@@ -220,9 +159,6 @@ impl FileInstanceStateStore {
         self.path.with_file_name(name)
     }
 
-    /// Record the catalogued validation event for an identity that is not
-    /// private, naming the classification and never a secret (`OBS-002`,
-    /// `OBS-004`).
     fn warn_insecure() {
         warn!(
             target: "security",
@@ -232,27 +168,10 @@ impl FileInstanceStateStore {
         );
     }
 
-    /// Write `contents` to a sibling temp file, sync it, then rename it into
-    /// place and sync the directory so a crash never leaves a partial document.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the temp file cannot be written, synced or
-    /// renamed.
     fn write_atomic(&self, contents: &str) -> Result<(), InstanceStateStoreError> {
         self.write_atomic_with(contents, |from, to| rename(from, to))
     }
 
-    /// Write `contents` atomically, delegating the final rename to
-    /// `rename_into_place`.
-    ///
-    /// The seam lets the adapter test prove that a failed rename leaves the
-    /// previous identity in place, without a static or a process-level race.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the temp file cannot be written or synced, when
-    /// `rename_into_place` fails, or when the directory cannot be synced.
     fn write_atomic_with<R>(
         &self,
         contents: &str,
@@ -269,8 +188,6 @@ impl FileInstanceStateStore {
             .mode(STATE_FILE_MODE)
             .open(&temporary)
             .map_err(|failure| Self::map_io_error(failure, "save_instance_state"))?;
-        // `mode` only applies on creation, so state the permission explicitly
-        // for a temp file a previous run may have left behind.
         file.set_permissions(Permissions::from_mode(STATE_FILE_MODE))
             .map_err(|failure| Self::map_io_error(failure, "save_instance_state"))?;
         file.write_all(contents.as_bytes())
@@ -344,25 +261,17 @@ impl InstanceStateStore for FileInstanceStateStore {
     }
 }
 
-/// Version field, decoded alone so an unknown version is named before the body
-/// is validated.
 #[derive(serde::Deserialize)]
 struct VersionProbe {
-    /// Format version of the document.
     version: u32,
 }
 
-/// Persisted identity document.
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct StateFile {
-    /// Instant the identity was established, as Unix seconds.
     created_at: i64,
-    /// Token signing secret, as 64 hexadecimal characters.
     jwt_secret: String,
-    /// Site-wide pepper, as 64 hexadecimal characters.
     pepper: String,
-    /// Format version of the document.
     version: u32,
 }
 
@@ -377,12 +286,6 @@ impl From<&InstanceState> for StateFile {
     }
 }
 
-/// Judge a persisted identity's privacy from its metadata and the working
-/// directory's owner.
-///
-/// The owner check compares the file with the directory the state is written
-/// into: the image chowns `/app` to the server account, so the working
-/// directory's owner is the server account.
 fn assess_privacy(metadata: &Metadata, directory_owner: u32) -> Privacy {
     if !metadata.is_file() || metadata.uid() != directory_owner {
         return Privacy::Refuse;
@@ -404,12 +307,10 @@ mod tests {
     use std::iter::repeat_n;
     use tempfile::tempdir;
 
-    /// A 64-character hexadecimal string.
     fn hex64(character: char) -> String {
         repeat_n(character, 64).collect()
     }
 
-    /// An identity valid for every adapter test.
     #[fixture]
     fn state() -> Result<InstanceState, Box<dyn Error>> {
         Ok(InstanceState::try_new(
@@ -419,7 +320,6 @@ mod tests {
         )?)
     }
 
-    /// Write a raw document at `path`.
     fn write_document(path: &Path, contents: &str) -> Result<(), Box<dyn Error>> {
         fs::write(path, contents)?;
         Ok(())

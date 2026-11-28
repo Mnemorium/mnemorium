@@ -1,3 +1,5 @@
+//! The `apply_series_metadata` handler: apply external metadata to a show.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -11,13 +13,6 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Apply external metadata to a show.
-///
-/// Only a caller whose `library.manage` scope covers the show may write it. The
-/// provider reference is resolved once and its name, plot, first-air date,
-/// country of origin and genres replace the stored values; a value the provider
-/// does not report is cleared. The cover, seasons and episodes are untouched,
-/// and the apply never creates a season or an episode.
 #[utoipa::path(
     post,
     operation_id = "apply_series_metadata",
@@ -92,6 +87,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Only a caller whose `library.manage` scope covers the show may write it. The\nprovider reference is resolved once and its name, plot, first-air date,\ncountry of origin and genres replace the stored values; a value the provider\ndoes not report is cleared. The cover, seasons and episodes are untouched,\nand the apply never creates a season or an episode.",
     summary = "Apply external metadata to a show"
 )]
 pub(crate) async fn post_series_apply(

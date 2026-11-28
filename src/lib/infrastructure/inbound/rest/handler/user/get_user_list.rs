@@ -1,3 +1,5 @@
+//! The `list_users` handler: list users.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -16,55 +18,40 @@ use crate::infrastructure::inbound::rest::{
     ApiError, AppState, ErrorBody, Link, SelfLinks, hal_json,
 };
 
-/// Filters restricting the returned users.
-///
-/// Every filter is optional; an all-`None` query returns every user.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct ListUsersQuery {
-    /// Only return users whose email matches this value.
     #[param(format = "email")]
     pub email: Option<String>,
-    /// Only return users holding this role.
-    // The raw wire value is validated by the handler so a value outside the
+    // important: The raw wire value is validated by the handler so a value outside the
     // discrete list is classified as `enum_validation_failed` (`OBS-006`)
     // rather than a generic query rejection.
     #[param(value_type = Option<Role>)]
     pub role: Option<String>,
-    /// Only return users whose username matches this value.
     #[param(min_length = 4, max_length = 100)]
     pub username: Option<String>,
 }
 
-/// HAL links of a user collection representation.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(description = "HAL links of a user collection representation.")]
 #[non_exhaustive]
 struct UserListLinks {
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
-/// Users matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Users matching the requested filters.")]
 #[non_exhaustive]
 struct GetUserListResponse {
-    /// The users matching the filters.
     pub items: Vec<GetUserResponse>,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: UserListLinks,
 }
 
-/// Map the listed-user response onto its HTTP representation.
-///
-/// Items reuse the single-resource [`GetUserResponse`] schema, so the
-/// representation behind an item's `_links.self` is exactly the one the
-/// collection advertises.
 impl From<ListUsersResponseData> for GetUserResponse {
     fn from(response: ListUsersResponseData) -> Self {
         Self {
@@ -77,7 +64,6 @@ impl From<ListUsersResponseData> for GetUserResponse {
     }
 }
 
-/// Map a list-users error to its API error.
 impl From<ListUsersError> for ApiError {
     fn from(err: ListUsersError) -> Self {
         match err {
@@ -88,10 +74,6 @@ impl From<ListUsersError> for ApiError {
     }
 }
 
-/// List the users of the instance.
-///
-/// Requires an `Admin` caller. Returns the profiles of every user matching
-/// the optional filters as a HAL collection. An empty list is a valid outcome.
 #[utoipa::path(
     get,
     operation_id = "list_users",
@@ -139,6 +121,7 @@ impl From<ListUsersError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Requires an `Admin` caller. Returns the profiles of every user matching\nthe optional filters as a HAL collection. An empty list is a valid outcome.",
     summary = "List users"
 )]
 pub(crate) async fn get_user_list(
@@ -174,7 +157,7 @@ pub(crate) async fn get_user_list(
             )));
         }
     }
-    // The email-format rule is the domain's (`User::validate_email`); a filter
+    // important: The email-format rule is the domain's (`User::validate_email`); a filter
     // value is held to the same constraint the query declares (`STY-RUST-106`,
     // `REQ-API-024`).
     if let Some(email) = query.email.as_deref()

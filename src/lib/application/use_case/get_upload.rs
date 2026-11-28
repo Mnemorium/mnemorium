@@ -1,3 +1,5 @@
+//! The `GetUpload` use case.
+
 use crate::application::authorization::authorize;
 use std::future::Future;
 use std::pin::Pin;
@@ -16,30 +18,19 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Outcome of the business logic wrapped by the unit-of-work lifecycle.
 enum Flow<T, E> {
-    /// The business logic failed and the unit of work must be rolled back.
     Failed(E),
-    /// The upload expired: its row and staged file have been lazily deleted, so
-    /// the unit of work must be committed before reporting the session as
-    /// unknown.
     Reaped,
-    /// The business logic succeeded.
     Succeeded(T),
 }
 
-/// Use case implementation for fetching the state of an upload session.
 pub(crate) struct GetUpload<F, S> {
-    /// Lifetime of an upload session, in seconds.
     expiry_seconds: u64,
-    /// Storage adapter deleting the staged file of an expired upload.
     file_storage: Arc<S>,
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage> GetUpload<F, S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -70,7 +61,7 @@ where
         let unit_of_work_factory = Arc::clone(&self.unit_of_work_factory);
 
         Box::pin(async move {
-            // The unit of work is write-intent even though the common path only
+            // important: The unit of work is write-intent even though the common path only
             // reads: the expiry branch deletes the upload row and its staged
             // file, and a deferred transaction would upgrade a snapshot a
             // concurrent ingest invalidated meanwhile.
@@ -110,7 +101,7 @@ where
                     return Flow::Failed(GetUploadError::NoSuchUpload);
                 };
 
-                // Owner-only: a caller who is not the upload's owner must not see
+                // important: Owner-only: a caller who is not the upload's owner must not see
                 // it. The denial is a security decision the use case owns, so it
                 // logs the catalogued `authz_failed` event (`OBS-002`,
                 // `OBS-006`); the caller still receives the not-found result.
@@ -133,7 +124,7 @@ where
                 };
                 if !upload.is_finished() && Utc::now().naive_utc() > expires_at {
                     // TODO(reaper): move the expiry cleanup to a background task;
-                    // this lazy delete keeps the row and the staged file only
+                    // important: this lazy delete keeps the row and the staged file only
                     // until the next access. The file-storage and repository
                     // adapters own the failure logs (`OBS-002`), so a failed
                     // cleanup is swallowed here.
@@ -142,7 +133,7 @@ where
                         .await
                         .is_err()
                     {
-                        // The file-storage adapter owns the failure log (`OBS-002`).
+                        // important: The file-storage adapter owns the failure log, so a failed cleanup is swallowed; the reaper removes the orphan later.
                     }
                     if unit_of_work
                         .uploads()
@@ -153,7 +144,7 @@ where
                         .await
                         .is_err()
                     {
-                        // The repository adapter owns the failure log (`OBS-002`).
+                        // important: The repository adapter owns the failure log, so a failed cleanup is swallowed.
                     }
                     if unit_of_work
                         .resources()
@@ -169,7 +160,7 @@ where
                 }
 
                 let bitmap = received_bitmap(&upload);
-                // The caller's file for the session digest is reported whether
+                // important: The caller's file for the session digest is reported whether
                 // or not the session is finished: a caller-scoped duplicate
                 // completion leaves the session open and returns this same id,
                 // so the two endpoints must agree.
@@ -200,10 +191,6 @@ where
                     Ok(value)
                 }
                 Flow::Reaped => {
-                    // The expired upload row and staged file were already
-                    // deleted inside the transaction; commit so the deletion
-                    // survives, then report the session as unknown. A commit
-                    // failure is a server error and takes precedence.
                     unit_of_work
                         .commit()
                         .await
@@ -211,7 +198,6 @@ where
                     Err(GetUploadError::NoSuchUpload)
                 }
                 Flow::Failed(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -239,15 +225,10 @@ mod tests {
 
     type UseCase = GetUpload<TestFactory, MockFileStorage>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set to force `commit` to fail.
         commit_fails: Arc<AtomicBool>,
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

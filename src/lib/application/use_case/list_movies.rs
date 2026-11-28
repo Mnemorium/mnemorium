@@ -1,3 +1,5 @@
+//! The `ListMovies` use case.
+
 use crate::application::authorization::allows_many;
 use std::future::Future;
 use std::pin::Pin;
@@ -12,14 +14,11 @@ use crate::domain::port::{
     UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for listing the films the caller may see.
 pub(crate) struct ListMovies<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListMovies<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -68,8 +67,6 @@ where
                     .await
                     .map_err(|error| ListMoviesError::Unknown(error.into()))?;
 
-                // One batched read decides the whole collection: resolving a
-                // row at a time made the decision cost scale with the library.
                 let addresses: Vec<ResourceRef> = movies
                     .iter()
                     .map(|movie| ResourceRef::new(ResourceKind::Movie, movie.id()))
@@ -123,7 +120,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -144,7 +140,6 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = ListMovies<TestFactory>;
 
     // proves: SCN-MOVIES-001-A — Business rule

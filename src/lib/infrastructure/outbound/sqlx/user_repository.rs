@@ -1,3 +1,5 @@
+//! The SQLite `User` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::{Role, User};
@@ -5,14 +7,11 @@ use crate::domain::port::{RepositoryError, UserFilter, UserRepository};
 
 use super::model::{Role as SqlxRole, User as SqlxUser};
 
-/// Repository persisting users, backed by a `SQLite` transaction.
 pub(crate) struct SqlxUserRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxUserRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -117,7 +116,6 @@ impl UserRepository for SqlxUserRepository<'_> {
     }
 }
 
-/// Append a `WHERE`/`AND`-separated query filter condition to `builder`.
 fn push_filter<'value, T>(
     first: &mut bool,
     builder: &mut QueryBuilder<Sqlite>,
@@ -136,7 +134,6 @@ fn push_filter<'value, T>(
     builder.push_bind(value);
 }
 
-/// Map the domain role to its persisted representation.
 fn sqlx_role(role: Role) -> SqlxRole {
     match role {
         Role::Admin => SqlxRole::Admin,
@@ -144,7 +141,6 @@ fn sqlx_role(role: Role) -> SqlxRole {
     }
 }
 
-/// Map a persisted user row back to the domain model.
 fn domain_user(row: SqlxUser) -> Result<User, RepositoryError> {
     let role = match row.role {
         SqlxRole::Admin => Role::Admin,

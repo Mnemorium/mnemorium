@@ -1,3 +1,5 @@
+//! The `put_resource_permission` handler: replace a resource's permission.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -13,21 +15,15 @@ use crate::infrastructure::inbound::rest::handler::identity::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// A replacement of a resource's visibility and complete user grant set.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "A replacement of a resource's visibility and complete user grant set.")]
 #[non_exhaustive]
 pub(crate) struct PutPermissionRequest {
-    /// The complete user grant set that replaces the stored one.
     pub grants: Vec<GrantPayload>,
-    /// The visibility the resource takes.
     #[schema(value_type = VisibilityWire)]
     pub visibility: String,
 }
 
-/// Replace one resource's visibility and complete user grant set.
-///
-/// The replacement is atomic: a rejected grant stores nothing. The caller needs
-/// `ManagePermissions` on the resource.
 #[utoipa::path(
     put,
     operation_id = "put_resource_permission",
@@ -86,6 +82,7 @@ pub(crate) struct PutPermissionRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The replacement is atomic: a rejected grant stores nothing. The caller needs\n`ManagePermissions` on the resource.",
     summary = "Replace a resource's permission"
 )]
 pub(crate) async fn put_resource_permission(

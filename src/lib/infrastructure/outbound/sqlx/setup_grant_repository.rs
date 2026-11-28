@@ -1,3 +1,5 @@
+//! The SQLite `SetupGrant` repository adapter.
+
 use chrono::NaiveDateTime;
 use sqlx::{Sqlite, Transaction};
 
@@ -6,15 +8,11 @@ use crate::domain::port::{RepositoryError, SetupGrantRepository};
 
 use super::model::SetupGrant as SqlxSetupGrant;
 
-/// Repository persisting the single Root Admin setup grant, backed by a
-/// `SQLite` transaction.
 pub(crate) struct SqlxSetupGrantRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxSetupGrantRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -83,7 +81,6 @@ impl SetupGrantRepository for SqlxSetupGrantRepository<'_> {
     }
 }
 
-/// Map a persisted setup-grant row back to the domain model.
 fn domain_setup_grant(row: SqlxSetupGrant) -> Result<SetupGrant, RepositoryError> {
     SetupGrant::from_stored(
         row.root_admin_setup_id,

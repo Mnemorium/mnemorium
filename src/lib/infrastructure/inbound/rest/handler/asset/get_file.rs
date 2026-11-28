@@ -1,3 +1,5 @@
+//! The `get_file` handler: fetch a stored file.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
@@ -11,7 +13,6 @@ use crate::infrastructure::inbound::rest::{
     ApiError, AppState, CacheControlHeader, ErrorBody, hal_json,
 };
 
-/// Map a fetch-file error to its API error.
 impl From<GetFileError> for ApiError {
     fn from(err: GetFileError) -> Self {
         match err {
@@ -22,12 +23,6 @@ impl From<GetFileError> for ApiError {
     }
 }
 
-/// Fetch one stored file by its identifier.
-///
-/// Any authenticated caller may read a file it is allowed to read: a catalogue
-/// asset follows `ViewMetadata` on the catalogue, a gallery asset its gallery and a playlist
-/// cover its playlist. An unknown file and an unreadable file answer the same
-/// `404 Not Found`.
 #[utoipa::path(
     get,
     operation_id = "get_file",
@@ -72,6 +67,7 @@ impl From<GetFileError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may read a file it is allowed to read: a catalogue\nasset follows `ViewMetadata` on the catalogue, a gallery asset its gallery and a playlist\ncover its playlist. An unknown file and an unreadable file answer the same\n`404 Not Found`.",
     summary = "Fetch a stored file"
 )]
 pub(crate) async fn get_file(

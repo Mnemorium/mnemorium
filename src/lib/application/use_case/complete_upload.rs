@@ -1,3 +1,5 @@
+//! The `CompleteUpload` use case.
+
 use crate::application::authorization::authorize;
 use std::future::Future;
 use std::path::PathBuf;
@@ -25,89 +27,45 @@ use crate::domain::port::{
     VideoRepository as _,
 };
 
-/// Outcome of the business logic wrapped by the unit-of-work lifecycle.
 enum Flow<T, E> {
-    /// The upload expired: its row and staged file have been deleted, so the
-    /// unit of work must be committed before returning the error.
     Expired,
-    /// The business logic failed and the unit of work must be rolled back.
     Failed(E),
-    /// The business logic succeeded.
     Succeeded(T),
 }
 
-/// Outcome of resolving and validating an upload inside a unit of work.
-///
-/// Both phases resolve through this outcome so they apply the same owner,
-/// expiry, finished and completeness rules; the second application is the
-/// time-of-check/time-of-use re-check.
 enum Resolution {
-    /// The upload expired: its staged file and row have been deleted, so the
-    /// unit of work must be committed before reporting the expiry.
     Expired,
-    /// The upload could not be resolved or validated: the unit of work must be
-    /// rolled back and the error returned.
     Failed(CompleteUploadError),
-    /// The upload is already finished: carries the caller's matching file.
     Finished(NumericID),
-    /// The upload is complete and ready to have its staged content verified.
-    /// Boxed so it does not dominate the other variants.
     Ready(Box<Upload>),
 }
 
-/// Paths of a promoted file, so a failed completion can restore it.
 struct Promoted {
-    /// Absolute path of the promoted file.
     final_path: PathBuf,
-    /// Absolute path of the staging file to restore to.
     staged_path: PathBuf,
 }
 
-/// Kind of media an upload's mime type denotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MediaKind {
-    /// An `audio/*` file.
     Audio,
-    /// An `image/*` file.
     Image,
-    /// A `video/*` file.
     Video,
 }
 
-/// The probed metadata of a media upload.
 enum Probed {
-    /// Audio metadata.
     Audio(ProbedAudio),
-    /// Image metadata.
     Image(ProbedImage),
-    /// Video metadata.
     Video(ProbedVideo),
 }
 
-/// Use case implementation for completing an upload session.
-///
-/// Completion spans two bounded contexts: for a supported image, video or audio
-/// file the Asset completion writes and the Library media insert share one
-/// mutating unit of work, so the file is never committed without its media row
-/// (`ARCH-003`, `STY-RUST-038`). A file whose mime type is another family
-/// completes without a media row.
-///
-/// The session is sealed before its content is verified, so a chunk written
-/// between the hash and the promote cannot change the bytes after the hash. A
-/// completion that fails after sealing unseals the session so it can be retried.
 pub(crate) struct CompleteUpload<F, S, P> {
-    /// Lifetime of an upload session, in seconds.
     expiry_seconds: u64,
-    /// Storage adapter promoting the staged file.
     file_storage: Arc<S>,
-    /// Probe extracting the media metadata.
     media_probe: Arc<P>,
-    /// Factory opening the unit of work wrapping the completion.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage, P: MediaProbe> CompleteUpload<F, S, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -147,7 +105,7 @@ where
         let unit_of_work_factory = Arc::clone(&self.unit_of_work_factory);
 
         Box::pin(async move {
-            // Phase 1: a short unit of work that resolves and validates the
+            // important: Phase 1: a short unit of work that resolves and validates the
             // upload, then seals it. It is write-intent because it seals the
             // session and the expiry branch deletes the upload row and its
             // staged file. The seal commits before the content is hashed, so it
@@ -167,8 +125,6 @@ where
                 .await
                 {
                     Resolution::Ready(upload) => {
-                        // The media kind and the staged path are kept so the
-                        // probe runs with no unit of work open.
                         let mime_type_id = upload.mime_type_id();
                         let media_kind = if mime_type_id.starts_with("image/") {
                             Some(MediaKind::Image)
@@ -190,8 +146,6 @@ where
                                     .map_err(|error| CompleteUploadError::Unknown(error.into()))?;
                                 staged_media
                             }
-                            // Another writer finished the session or holds its
-                            // seal: report the freshly-read state.
                             Ok(false) => {
                                 let outcome = lost_seal(&mut unit_of_work, &command).await;
                                 discard(unit_of_work).await;
@@ -204,8 +158,6 @@ where
                         }
                     }
                     Resolution::Finished(file_id) => {
-                        // Idempotent completion: the upload finished since the
-                        // caller's last attempt; return the caller's file.
                         discard(unit_of_work).await;
                         info!(
                             target: "security",
@@ -218,10 +170,6 @@ where
                         return Ok(CompleteUploadResponse::new(file_id, true));
                     }
                     Resolution::Expired => {
-                        // The expired upload row and staged file were already
-                        // deleted inside the transaction; commit so the deletion
-                        // survives, then report the expiry. A commit failure is a
-                        // server error and takes precedence.
                         unit_of_work
                             .commit()
                             .await
@@ -253,7 +201,7 @@ where
                 }
             };
 
-            // The staged content is hashed and probed with no unit of work
+            // important: The staged content is hashed and probed with no unit of work
             // open, so the pooled connection is free and the 30-second probe
             // never holds it. A failure here unseals the session so the caller
             // can retry instead of waiting for the reaper.
@@ -299,7 +247,7 @@ where
                 }
             };
 
-            // Phase 2: a fresh mutating unit of work. The upload is re-read and
+            // important: Phase 2: a fresh mutating unit of work. The upload is re-read and
             // re-validated (a time-of-check/time-of-use re-check), requiring the
             // seal the first phase took, before the computed digest is compared
             // and the completion is persisted.
@@ -327,14 +275,14 @@ where
                     Resolution::Failed(error) => return Flow::Failed(error),
                 };
 
-                // The computed digest is compared before any file-table lookup,
+                // important: The computed digest is compared before any file-table lookup,
                 // so a caller cannot probe the file table for a guessed hash
                 // without first proving it holds the matching content.
                 if computed != *upload.integrity_hash() {
                     return Flow::Failed(CompleteUploadError::IntegrityMismatch);
                 }
 
-                // Deduplication is caller-scoped: a caller who already owns a
+                // important: Deduplication is caller-scoped: a caller who already owns a
                 // file with this digest gets that file back and no new copy is
                 // stored. The session is left unfinished, so the seal is
                 // released for a retry.
@@ -371,14 +319,8 @@ where
                 let relative_path = format!("{}_{}", upload.id(), file_name);
                 let final_file = media_path(&relative_path);
                 let promoted_file = match file_storage.promote(&staged, &final_file).await {
-                    // The staged file vanished after it was hashed: the upload
-                    // is absent, mirroring the repository's missing-entity
-                    // outcome rather than a storage failure.
                     Ok(None) => return Flow::Failed(CompleteUploadError::NoSuchUpload),
                     Ok(Some(promoted_file)) => promoted_file,
-                    // The library root is the operator's mount and is never
-                    // created: a missing destination is a deliberate `503`, not
-                    // an accidental `500`.
                     Err(StorageError::Unavailable) => {
                         return Flow::Failed(CompleteUploadError::LibraryUnavailable);
                     }
@@ -415,7 +357,7 @@ where
                 let created = unit_of_work.files().create(pending).await;
                 let file = match created {
                     Ok(file) => file,
-                    // A concurrent completion of the same digest by this caller
+                    // important: A concurrent completion of the same digest by this caller
                     // inserted the row first. Return that file and leave the
                     // session unfinished, mirroring the non-concurrent duplicate
                     // path; the promoted file is restored so it is not orphaned.
@@ -448,8 +390,6 @@ where
                     Err(error) => return Flow::Failed(CompleteUploadError::Unknown(error.into())),
                 };
 
-                // The media insert shares the completion's unit of work, so the
-                // file row and its media row commit together (`STY-RUST-038`).
                 let mut asset = None;
                 if let Some(media) = probed {
                     let registered = match media {
@@ -457,7 +397,7 @@ where
                             let pending_audio =
                                 Audio::from_probed(0, file_name.to_owned(), audio, file.id());
                             match unit_of_work.audios().create(pending_audio).await {
-                                // `Ok` and the defensive `AlreadyExist` are both
+                                // important: `Ok` and the defensive `AlreadyExist` are both
                                 // success: the file row was created in this unit
                                 // of work, so the insert cannot race.
                                 Ok(stored) => Ok(Some((ResourceKind::Audio, stored.id()))),
@@ -495,10 +435,6 @@ where
                     }
                 }
 
-                // Every stored file and typed asset is a resource, so a read is
-                // decided by the grant on it (`REQ-AUTHORIZATION-025`). A typed
-                // asset is owned by its uploader and has no parent; the file
-                // hangs from the typed asset when one exists.
                 let mut asset_address = None;
                 if let Some((kind, id)) = asset {
                     let stored_asset = unit_of_work
@@ -570,10 +506,6 @@ where
                     Ok(value)
                 }
                 Flow::Expired => {
-                    // The expired upload row and staged file were already
-                    // deleted inside the transaction; commit so the deletion
-                    // survives, then report the expiry. A commit failure is a
-                    // server error and takes precedence.
                     unit_of_work
                         .commit()
                         .await
@@ -609,12 +541,6 @@ where
     }
 }
 
-/// Report the state a completion found after losing the seal.
-///
-/// The guarded seal matched no row, so another writer either finished the
-/// session or holds its seal. The fresh read classifies which: a finished
-/// session answers idempotently with the caller's file, a live one is a
-/// concurrent completion.
 async fn lost_seal<U>(
     unit_of_work: &mut U,
     command: &CompleteUploadCommand,
@@ -653,10 +579,6 @@ where
     }
 }
 
-/// Seal `upload` for verification, reporting whether the transition applied.
-///
-/// A finished or already-sealed session is reported as `Ok(false)`, so the
-/// caller can treat the race as a lost seal.
 async fn seal<U>(unit_of_work: &mut U, mut upload: Upload) -> Result<bool, RepositoryError>
 where
     U: AssetUnitOfWork,
@@ -669,13 +591,6 @@ where
     Ok(true)
 }
 
-/// Best-effort clear the verification seal of `upload_id` in its own unit of
-/// work.
-///
-/// A failure after the seal must not wedge the session: a seal left behind is
-/// unsealed by the reaper after the verification bound. The unit-of-work and
-/// repository adapters own the failure logs (`OBS-002`), so a failed unseal is
-/// swallowed here.
 async fn unseal<F>(unit_of_work_factory: &Arc<F>, upload_id: NumericID)
 where
     F: UnitOfWorkFactory,
@@ -695,14 +610,12 @@ where
         && let Some(mut upload) = found.into_iter().next()
     {
         upload.unseal();
-        if unit_of_work.uploads().save(upload).await.is_err() {
-            // The repository adapter owns the failure log (`OBS-002`).
-        }
+        if unit_of_work.uploads().save(upload).await.is_err() {}
     }
     match unit_of_work.commit().await {
         Ok(()) => {}
         Err(error) => {
-            // Best-effort: the reaper unseals a stale seal after the
+            // important: Best-effort: the reaper unseals a stale seal after the
             // verification bound, so the business error the caller sees is
             // preserved. The failure is still classified as the use case's
             // `CompleteUploadError::Unknown` rather than discarded, and the
@@ -712,12 +625,6 @@ where
     }
 }
 
-/// Resolve and validate the upload through `unit_of_work`, applying the owner,
-/// expiry, finished, seal and completeness rules shared by both phases.
-///
-/// The mutating phase calls this again as a time-of-check/time-of-use re-check
-/// with `require_seal`: an upload another request finished, expired or completed
-/// between the phases is reported from the freshly-read state.
 async fn resolve<U, S>(
     unit_of_work: &mut U,
     file_storage: &Arc<S>,
@@ -759,10 +666,6 @@ where
         return Resolution::Failed(CompleteUploadError::NoSuchUpload);
     };
 
-    // Owner-only: a caller who is not the upload's owner must not see it. The
-    // denial is a security decision the use case owns, so it logs the
-    // catalogued `authz_failed` event once (`OBS-002`, `OBS-006`); the caller
-    // still receives the not-found result, never a disclosure of the owner.
     if authorize(
         &mut unit_of_work.resources(),
         &caller,
@@ -781,16 +684,12 @@ where
         Err(error) => return Resolution::Failed(CompleteUploadError::Unknown(error)),
     };
     if !upload.is_finished() && Utc::now().naive_utc() > expires_at {
-        // The reaper removes an expired session in the background; this lazy
-        // delete releases the row and the staged file on the next access. The
-        // file-storage and repository adapters own the failure logs (`OBS-002`),
-        // so a failed cleanup is swallowed here.
         if file_storage
             .delete_upload_file(&staged_path(command.upload_id()))
             .await
             .is_err()
         {
-            // The file-storage adapter owns the failure log (`OBS-002`).
+            // important: The file-storage adapter owns the failure log, so a failed cleanup is swallowed; the reaper removes the orphan later.
         }
         if unit_of_work
             .uploads()
@@ -801,7 +700,7 @@ where
             .await
             .is_err()
         {
-            // The repository adapter owns the failure log (`OBS-002`).
+            // important: The repository adapter owns the failure log, so a failed cleanup is swallowed.
         }
         if unit_of_work
             .resources()
@@ -816,7 +715,7 @@ where
         return Resolution::Expired;
     }
 
-    // Idempotent completion: an already finished upload returns the caller's
+    // important: Idempotent completion: an already finished upload returns the caller's
     // file for the same digest. The session is already finished, so there are
     // no staged bytes left to verify; the lookup is scoped to the caller.
     if upload.is_finished() {
@@ -837,7 +736,7 @@ where
         };
     }
 
-    // The second phase runs only under the seal the first phase took: a
+    // important: The second phase runs only under the seal the first phase took: a
     // completion whose seal was released by a failure elsewhere must not
     // persist against content that may have changed.
     if require_seal && !upload.is_verifying() {
@@ -851,20 +750,13 @@ where
     Resolution::Ready(Box::new(upload))
 }
 
-/// Best-effort roll back a unit of work, logging a failure.
-///
-/// The business outcome is preserved: a read-only phase has no write to persist,
-/// and a failed phase reports its own error rather than the rollback failure.
 async fn discard<U>(unit_of_work: U)
 where
     U: UnitOfWork,
 {
-    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
     let _rollback = unit_of_work.rollback().await;
 }
 
-/// Best-effort move a promoted file back to its staging path after a failed
-/// completion, so the upload can be retried and no final file is orphaned.
 async fn restore_promoted<S>(file_storage: &Arc<S>, promoted: Option<&Promoted>)
 where
     S: FileStorage,
@@ -877,13 +769,12 @@ where
         .await
         .is_err()
     {
-        // The file-storage adapter owns the failure log (`OBS-002`). A leftover
+        // important: The file-storage adapter owns the failure log (`OBS-002`). A leftover
         // promoted file is the operator's content: the ingest registers it as a
         // found file, which is harmless.
     }
 }
 
-/// Map a media-probe failure onto the completion error.
 fn probe_fault(error: MediaProbeError) -> CompleteUploadError {
     match error {
         MediaProbeError::UnsupportedMedia => CompleteUploadError::UnsupportedMedia,
@@ -915,24 +806,14 @@ mod tests {
 
     type UseCase = CompleteUpload<TestFactory, MockFileStorage, MockMediaProbe>;
 
-    /// A use case under test together with the transaction-lifecycle flags of
-    /// its two phases.
     struct Harness {
-        /// Set to force the phase-1 commit to fail.
         phase_one_commit_fails: Arc<AtomicBool>,
-        /// Set when the phase-1 unit of work is committed.
         phase_one_committed: Arc<AtomicBool>,
-        /// Set when the phase-1 unit of work is rolled back.
         phase_one_rolled_back: Arc<AtomicBool>,
-        /// Set to force the phase-2 commit to fail.
         phase_two_commit_fails: Arc<AtomicBool>,
-        /// Set when the phase-2 unit of work is committed.
         phase_two_committed: Arc<AtomicBool>,
-        /// Set when the phase-2 unit of work is rolled back.
         phase_two_rolled_back: Arc<AtomicBool>,
-        /// Set when a failed completion unseals the session.
         unsealed: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
@@ -941,7 +822,6 @@ mod tests {
         chrono::Utc::now().naive_utc()
     }
 
-    /// Metadata of the file a successful promote writes into the media root.
     #[fixture]
     fn promoted_file() -> PromotedFile {
         PromotedFile {
@@ -953,8 +833,6 @@ mod tests {
         }
     }
 
-    /// Build a complete upload whose mime type is not a media type, so the
-    /// completion tests that do not target registration skip the probe.
     fn upload(
         upload_id: i64,
         user_id: i64,
@@ -972,7 +850,6 @@ mod tests {
         )
     }
 
-    /// Build a complete upload with an explicit `mime_type_id`.
     fn upload_with_mime(
         upload_id: i64,
         user_id: i64,
@@ -1007,13 +884,11 @@ mod tests {
         .map_err(|_| RepositoryError::OperationFailed)
     }
 
-    /// Seal `upload` for verification, as the first completion phase does.
     fn sealed(mut upload: Upload) -> Upload {
         upload.seal(timestamp());
         upload
     }
 
-    /// Build an upload whose creation instant is one second past the TTL.
     #[fixture]
     fn expired_upload() -> Result<Upload, RepositoryError> {
         let ttl_seconds = i64::try_from(TTL_SECONDS).unwrap_or(i64::MAX);
@@ -1409,7 +1284,7 @@ mod tests {
                 Box::pin(async move { Ok(vec![stored]) })
             });
         })(&mut phase_two_uploads, sealed(resolved));
-        // The mismatch is detected before any digest lookup, so the file table
+        // important: The mismatch is detected before any digest lookup, so the file table
         // is never probed.
         let mut phase_two_files = MockFileRepository::new();
         phase_two_files.expect_search().times(0);
@@ -1885,7 +1760,6 @@ mod tests {
                 Box::pin(async move { Ok(vec![stored]) })
             });
         })(&mut phase_one_uploads, upload(5, 3, 8, &[0], false)?);
-        // The incomplete upload is rejected before any digest lookup.
         let mut phase_one_files = MockFileRepository::new();
         phase_one_files.expect_search().times(0);
         let harness = (move |mut phase_one_uploads: MockUploadRepository,
@@ -1998,8 +1872,6 @@ mod tests {
                 Box::pin(async move { Ok(vec![stored]) })
             });
         })(&mut phase_one_uploads, upload(5, 3, 8, &[0], false)?);
-        // A cross-user digest must not be probed: the incomplete upload is
-        // rejected by can_finish before any file-table lookup happens.
         let mut phase_one_files = MockFileRepository::new();
         phase_one_files.expect_search().times(0);
         let harness = (move |mut phase_one_uploads: MockUploadRepository,
@@ -2244,7 +2116,7 @@ mod tests {
             .expect_search()
             .times(1)
             .returning(|filter| {
-                // The lookup is caller-scoped: another user's row is filtered out
+                // important: The lookup is caller-scoped: another user's row is filtered out
                 // by the repository, so a cross-user duplicate never conflicts and
                 // the caller stores their own copy.
                 assert_eq!(filter.user_id, Some(3));
@@ -2705,7 +2577,7 @@ mod tests {
                 Box::pin(async move { Ok(vec![stored]) })
             });
         })(&mut phase_two_uploads, sealed(resolved));
-        // The mismatch is detected before the duplicate lookup.
+        // important: The mismatch is detected before the duplicate lookup.
         let mut phase_two_files = MockFileRepository::new();
         phase_two_files.expect_search().times(0);
         let mut file_storage = MockFileStorage::new();
@@ -3454,7 +3326,7 @@ mod tests {
         let _phase_one_committed = Arc::clone(&phase_one.committed);
         let phase_one_committed = Arc::clone(&phase_one.committed);
 
-        // The hash closure records that the read-only phase has been rolled
+        // important: The hash closure records that the read-only phase has been rolled
         // back, releasing its connection, before the staged content is read.
         let hash_called = Arc::new(AtomicBool::new(false));
         let hash_called_by_hash = Arc::clone(&hash_called);
@@ -3479,8 +3351,6 @@ mod tests {
             .times(1)
             .returning(|_, _| Box::pin(async { Ok(Some(promoted_file())) }));
 
-        // The phase-2 search records that the hash ran before the mutating
-        // phase touched the datastore.
         let mut phase_two_uploads = MockUploadRepository::new();
         let finished = resolved.clone();
         let phase_two_upload = sealed(resolved.clone());
@@ -3696,8 +3566,6 @@ mod tests {
                 .times(1)
                 .returning(|saved| Box::pin(async move { Ok(saved) }));
         })(&mut phase_one_uploads, upload(5, 3, 4, &[0], false)?);
-        // The upload expires between the phases; the re-check cleans it up in
-        // the mutating phase and reports the expiry.
         let mut phase_two_uploads = MockUploadRepository::new();
         (move |uploads: &mut MockUploadRepository, upload: Upload| {
             uploads.expect_search().times(1).returning(move |_| {
@@ -3842,8 +3710,6 @@ mod tests {
                 .returning(|saved| Box::pin(async move { Ok(saved) }));
         })(&mut phase_one_uploads, upload(5, 3, 4, &[0], false)?);
         let mut file_storage = MockFileStorage::new();
-        // The digest cannot be computed with no unit of work open, so the
-        // mutating phase is never reached.
         file_storage
             .expect_integrity_hash()
             .times(1)
@@ -3952,7 +3818,6 @@ mod tests {
     async fn complete_upload_vanished_staged_file_returns_no_such_upload()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the staged file no longer exists, so the adapter reports
-        // absence while the phase-1 resolve still finds the upload row.
         let mut phase_one_uploads = MockUploadRepository::new();
         (move |uploads: &mut MockUploadRepository, upload: Upload| {
             uploads.expect_search().times(1).returning(move |_| {
@@ -4091,8 +3956,6 @@ mod tests {
                 Box::pin(async move { Ok(vec![stored]) })
             });
         })(&mut phase_two_uploads, sealed(resolved));
-        // The freshly-read digest is compared before the file table is probed,
-        // so a mismatching caller cannot use completion as a membership oracle.
         let mut phase_two_files = MockFileRepository::new();
         phase_two_files.expect_search().times(0);
         let mut file_storage = MockFileStorage::new();
@@ -5269,8 +5132,6 @@ mod tests {
                     Box::pin(async move { hash })
                 });
         })(&mut file_storage, DIGEST);
-        // The upload row exists but the staged bytes vanished between the hash
-        // and the probe.
         let mut media_probe = MockMediaProbe::new();
         media_probe
             .expect_video()
@@ -5608,7 +5469,6 @@ mod tests {
     async fn complete_upload_absent_staged_image_returns_no_such_upload()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the upload row exists but the staged bytes vanished between
-        // the hash and the image probe.
         let mut phase_one_uploads = MockUploadRepository::new();
         (move |uploads: &mut MockUploadRepository, upload: Upload| {
             uploads.expect_search().times(1).returning(move |_| {
@@ -7317,8 +7177,6 @@ mod tests {
     async fn complete_upload_failure_after_sealing_unseals_for_retry() -> Result<(), Box<dyn Error>>
     {
         // Arrange: the first completion seals the session, fails to hash the
-        // staged content and unseals it; the second completion seals and
-        // promotes it.
         let pending = upload(5, 3, 4, &[0], false)?;
         let finished = upload(5, 3, 4, &[0], true)?;
         let stored = stored_file(7, 3)?;
@@ -7446,7 +7304,6 @@ mod tests {
     async fn complete_upload_concurrent_completion_returns_completion_in_progress()
     -> Result<(), Box<dyn Error>> {
         // Arrange: another completion already holds the seal, so sealing is a
-        // no-op and the fresh read reports the live session.
         let resolved = sealed(upload(5, 3, 4, &[0], false)?);
         let mut phase_one_uploads = MockUploadRepository::new();
         phase_one_uploads
@@ -7565,8 +7422,6 @@ mod tests {
     async fn complete_upload_lost_seal_to_finished_session_returns_the_file()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the session was already sealed by another completion, then
-        // finished while this completion was resolving; the fresh read answers
-        // idempotently.
         let pending = sealed(upload(5, 3, 4, &[0], false)?);
         let finished = upload(5, 3, 4, &[0], true)?;
         let mut phase_one_uploads = MockUploadRepository::new();
@@ -7698,7 +7553,6 @@ mod tests {
     async fn complete_upload_missing_seal_in_phase_two_returns_completion_in_progress()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the seal was released between the phases, so the mutating
-        // phase must not persist against content that may have changed.
         let resolved = upload(5, 3, 4, &[0], false)?;
         let mut bitmap = ChunkBitmap::try_new(1)?;
         bitmap.mark_received(0)?;

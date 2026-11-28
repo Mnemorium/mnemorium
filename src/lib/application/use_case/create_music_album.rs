@@ -1,3 +1,5 @@
+//! The `CreateMusicAlbum` use case.
+
 use crate::domain::model::{Action, ChildKind};
 
 use crate::application::authorization::authorize;
@@ -21,17 +23,13 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// The genre an album carries when the request names none.
 const DEFAULT_GENRE: &str = "UNKNOWN";
 
-/// Use case implementation for creating a music album.
 pub(crate) struct CreateMusicAlbum<F> {
-    /// Factory opening the unit of work wrapping the creation.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> CreateMusicAlbum<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -225,7 +223,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -249,7 +246,6 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = CreateMusicAlbum<TestFactory>;
 
     #[tokio::test]
@@ -340,7 +336,6 @@ mod tests {
     #[tokio::test]
     async fn create_music_album_unknown_cover_is_conflict() -> Result<(), Box<dyn Error>> {
         // Arrange: the cover identifier resolves to no image, so the cover rule
-        // refuses before the insert is reached.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: NumericID|

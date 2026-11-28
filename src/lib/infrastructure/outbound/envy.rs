@@ -1,6 +1,6 @@
-/// The configuration adapter.
+//! The environment adapters: configuration and state seeds.
+
 mod configuration;
-/// The state seeds adapter.
 mod state_seeds;
 
 pub(crate) use self::configuration::EnvConfigurationSource;

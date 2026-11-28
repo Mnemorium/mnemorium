@@ -1,3 +1,5 @@
+//! The file configuration source.
+
 use std::ffi::{OsStr, OsString};
 use std::fs::{OpenOptions, Permissions, read_to_string, rename};
 use std::future::{Future, ready};
@@ -10,25 +12,15 @@ use yaml_serde::{Mapping, Value};
 use crate::domain::model::PartialConfiguration;
 use crate::domain::port::{ConfigurationSource, ConfigurationSourceError, LoadedFileConfiguration};
 
-/// Path to the user configuration file.
 const USER_CONFIG_PATH: &str = "config.yaml";
 
-/// Default configuration file written when none exists.
 const DEFAULT_CONFIG_TEMPLATE: &str = include_str!("default_config.yaml");
 
-/// Mode of the generated configuration file.
 const CONFIG_FILE_MODE: u32 = 0o644;
 
-/// Source loading the configuration file layer.
-///
-/// The source reads `config.yaml` into the partial configuration the file
-/// names. It does not merge: the load configuration use case merges the layer
-/// over the built-in defaults, and `yaml_serde` keeps `deny_unknown_fields`, so
-/// an unknown key still fails startup. No layer reads the datastore.
 pub(crate) struct FileConfigurationSource;
 
 impl FileConfigurationSource {
-    /// Create a new source.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self
@@ -53,25 +45,11 @@ impl ConfigurationSource for FileConfigurationSource {
     }
 }
 
-/// One configuration file read over an injectable path.
-///
-/// The path is a constructor argument so the adapter tests use a temporary file
-/// instead of the working directory.
 struct Resolver<'path> {
-    /// Path of the configuration file.
     path: &'path Path,
 }
 
 impl Resolver<'_> {
-    /// Read the configuration file into a YAML document.
-    ///
-    /// An absent or empty file yields an empty mapping, so the layer names no
-    /// setting and the use case keeps the values of the layer below. A document
-    /// that is not valid YAML fails startup instead of falling back.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file cannot be read or is not valid YAML.
     fn document(&self) -> Result<Value, ConfigurationSourceError> {
         let contents = match read_to_string(self.path) {
             Ok(contents) => contents,
@@ -91,19 +69,12 @@ impl Resolver<'_> {
         let document = yaml_serde::from_str::<Value>(&contents).map_err(|failure| {
             ConfigurationSourceError::InvalidConfiguration(anyhow::Error::new(failure))
         })?;
-        // An explicitly empty document is the same as an absent one: the
-        // per-field defaults cover a missing key, not a non-mapping root.
         if document.is_null() {
             return Ok(Value::Mapping(Mapping::new()));
         }
         Ok(document)
     }
 
-    /// Write the embedded default template when the file is absent.
-    ///
-    /// A file that already exists is never rewritten, including an empty or
-    /// partial one. The write goes through a sibling temp file and a rename, so
-    /// a crash never leaves a half-written document in place.
     fn ensure_default_file(&self) -> Result<bool, ConfigurationSourceError> {
         if self.path.exists() {
             return Ok(false);
@@ -128,12 +99,6 @@ impl Resolver<'_> {
         Ok(true)
     }
 
-    /// Read the file layer.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the default file cannot be written, the
-    /// configuration file cannot be read or parsed, or it names an unknown key.
     fn resolve(&self) -> Result<LoadedFileConfiguration, ConfigurationSourceError> {
         let file_created = self.ensure_default_file()?;
         let document = self.document()?;
@@ -144,7 +109,6 @@ impl Resolver<'_> {
         Ok(LoadedFileConfiguration::new(partial, file_created))
     }
 
-    /// Build the sibling path carrying `suffix` after the file name.
     fn sibling(&self, suffix: &str) -> PathBuf {
         let mut name = self
             .path
@@ -154,7 +118,6 @@ impl Resolver<'_> {
         self.path.with_file_name(name)
     }
 
-    /// Build the error returned when the default file cannot be written.
     fn write_failure(&self, failure: &Error) -> ConfigurationSourceError {
         ConfigurationSourceError::FileWriteFailed(anyhow::anyhow!(
             "cannot write {}: {failure}",
@@ -172,7 +135,6 @@ mod tests {
     use std::fs;
     use tempfile::tempdir;
 
-    /// Build a resolution over `path`.
     fn resolver(path: &Path) -> Resolver<'_> {
         Resolver { path }
     }
@@ -226,7 +188,6 @@ mod tests {
     #[test]
     fn configuration_source_removed_storage_root_key_is_rejected() -> Result<(), Box<dyn Error>> {
         // Arrange: the setting an earlier release published is now unknown, so
-        // an operator who kept it in `config.yaml` must delete it.
         let directory = tempdir()?;
         let path = directory.path().join("config.yaml");
         fs::write(&path, "asset:\n  storage:\n    root: data\n")?;

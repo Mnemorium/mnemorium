@@ -1,8 +1,8 @@
-/// The bearer-token authentication layer.
+//! The REST middleware stack.
+
 mod auth;
 mod hal_errors;
 mod rate_limit;
-/// The request and response tracing layer.
 mod trace;
 
 pub(crate) use self::auth::{AuthenticatedUser, authenticate};

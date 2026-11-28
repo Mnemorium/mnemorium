@@ -1,3 +1,5 @@
+//! The `Library` use-case factory.
+
 use std::sync::Arc;
 
 use tokio::sync::Semaphore;
@@ -40,24 +42,13 @@ use crate::infrastructure::outbound::metadata::{
 };
 use crate::infrastructure::outbound::sqlx::SqlxUnitOfWorkFactory;
 
-/// Builds the Library use cases.
-///
-/// The accessors build the stateless file storage and media adapters at the
-/// point of use, so the media-library use cases compose their paths from the
-/// fixed storage root the Asset use cases write to. The probe permit pool is a
-/// startup value the composition root captured; each accessor builds the probe
-/// adapter afresh from it and stores neither.
 pub(crate) struct RuntimeLibraryUseCaseFactory {
-    /// Immutable configuration the metadata chain is resolved from.
     configuration: Arc<Configuration>,
-    /// Permit pool bounding concurrent probes, shared with the upload path.
     probe_permits: Arc<Semaphore>,
-    /// Factory opening the unit of work wrapping the Library use cases.
     unit_of_work_factory: Arc<SqlxUnitOfWorkFactory>,
 }
 
 impl RuntimeLibraryUseCaseFactory {
-    /// Create a new factory.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<SqlxUnitOfWorkFactory>,
@@ -78,8 +69,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn apply_movie(&self) -> Arc<dyn ApplyMovieUseCase> {
-        // The chain is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let links = configured_links(self.configuration.library().metadata().video());
         let provider = if links.is_empty() {
             None
@@ -92,8 +81,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
         ))
     }
     fn apply_music_album(&self) -> Arc<dyn ApplyMusicAlbumUseCase> {
-        // The provider is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let provider = configured_music_provider(self.configuration.library().metadata().music())
             .map(Arc::new);
         Arc::new(ApplyMusicAlbum::new(
@@ -103,8 +90,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn apply_series(&self) -> Arc<dyn ApplySeriesUseCase> {
-        // The chain is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let links = configured_links(self.configuration.library().metadata().video());
         let provider = if links.is_empty() {
             None
@@ -118,8 +103,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn apply_series_episode(&self) -> Arc<dyn ApplySeriesEpisodeUseCase> {
-        // The chain is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let links = configured_links(self.configuration.library().metadata().video());
         let provider = if links.is_empty() {
             None
@@ -161,7 +144,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn delete_gallery(&self) -> Arc<dyn DeleteGalleryUseCase> {
-        // The file storage adapter is stateless and rebuilt per accessor.
         Arc::new(DeleteGallery::new(
             Arc::clone(&self.unit_of_work_factory),
             Arc::new(FileSystemStorage::new()),
@@ -169,7 +151,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn delete_gallery_item(&self) -> Arc<dyn DeleteGalleryItemUseCase> {
-        // The file storage adapter is stateless and rebuilt per accessor.
         Arc::new(DeleteGalleryItem::new(
             Arc::clone(&self.unit_of_work_factory),
             Arc::new(FileSystemStorage::new()),
@@ -233,8 +214,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn identify_music(&self) -> Arc<dyn IdentifyMusicUseCase> {
-        // The provider is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let provider = configured_music_provider(self.configuration.library().metadata().music())
             .map(Arc::new);
         Arc::new(IdentifyMusic::new(
@@ -244,8 +223,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn identify_video(&self) -> Arc<dyn IdentifyVideoUseCase> {
-        // The chain is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let links = configured_links(self.configuration.library().metadata().video());
         let provider = if links.is_empty() {
             None
@@ -338,8 +315,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn resolve_music_metadata(&self) -> Arc<dyn ResolveMusicMetadataUseCase> {
-        // The provider is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let provider = configured_music_provider(self.configuration.library().metadata().music())
             .map(Arc::new);
         Arc::new(ResolveMusicMetadata::new(
@@ -349,8 +324,6 @@ impl LibraryUseCaseFactory for RuntimeLibraryUseCaseFactory {
     }
 
     fn resolve_video_metadata(&self) -> Arc<dyn ResolveVideoMetadataUseCase> {
-        // The chain is configuration-derived, so the accessor rebuilds it from
-        // the immutable configuration on every call (STY-RUST-060).
         let links = configured_links(self.configuration.library().metadata().video());
         let provider = if links.is_empty() {
             None

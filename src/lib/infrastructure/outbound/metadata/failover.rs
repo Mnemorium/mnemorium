@@ -5,19 +5,11 @@ use tracing::warn;
 use crate::domain::model::{Candidate, MediaMetadata, MediaQuery, ProviderId, Target};
 use crate::domain::port::{ExternalServiceError, VideoMetadataProvider};
 
-/// Failover chain implementing the provider port over its configured links.
-///
-/// The links are already ordered by the index the configuration declares. A
-/// search tries them in that order and returns the first non-empty result; a
-/// lookup is routed to the provider named by the reference and is never retried
-/// elsewhere. Each link is asked at most once per operation.
 pub(crate) struct FailoverVideoMetadataProvider<L> {
-    /// Configured links, ordered by their index.
     links: Vec<(ProviderId, L)>,
 }
 
 impl<L: VideoMetadataProvider> FailoverVideoMetadataProvider<L> {
-    /// Create a chain over `links`, already ordered by index.
     #[must_use]
     pub(crate) fn new(links: Vec<(ProviderId, L)>) -> Self {
         Self { links }
@@ -47,8 +39,6 @@ impl<L: VideoMetadataProvider> VideoMetadataProvider for FailoverVideoMetadataPr
                 Ok(_) => {}
                 Err(error) => {
                     if matches!(error, ExternalServiceError::InvalidRequest) {
-                        // The request was the system's own defect: asking
-                        // another provider would conceal it.
                         return Err(error);
                     }
                     warn!(
@@ -82,10 +72,8 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// The golden search payload the stub serves.
     const SEARCH_MOVIE: &str = include_str!("../reqwest/fixtures/tmdb/search_movie.json");
 
-    /// A candidate for `Inception`, as a provider would report it.
     #[fixture]
     fn candidate() -> Candidate {
         Candidate::new(
@@ -96,7 +84,6 @@ mod tests {
         )
     }
 
-    /// The film metadata a routed lookup yields.
     #[fixture]
     fn metadata() -> MediaMetadata {
         MediaMetadata::Movie {
@@ -109,12 +96,6 @@ mod tests {
         }
     }
 
-    /// The query every search test uses.
-    ///
-    /// # Errors
-    ///
-    /// Returns the constructor's error when the title is empty, which no test
-    /// passes.
     #[fixture]
     fn query() -> Result<MediaQuery, MediaQueryError> {
         MediaQuery::try_new(VideoKind::Movie, "Inception".to_owned(), Some(2010), None)
@@ -124,7 +105,6 @@ mod tests {
     #[tokio::test]
     async fn failover_returns_a_real_adapter_hit() -> Result<(), Box<dyn Error>> {
         // Arrange: the chain's link is the production adapter, stubbed by
-        // `wiremock`, so the composition itself is exercised end to end.
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/search/movie"))

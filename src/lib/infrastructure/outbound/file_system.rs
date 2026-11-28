@@ -1,10 +1,8 @@
-/// The configuration source adapter.
+//! The filesystem adapters.
+
 mod configuration_source;
-/// The datastore presence adapter.
 mod datastore_presence;
-/// The file storage adapter.
 mod file_storage;
-/// The instance state store adapter.
 mod instance_state_store;
 mod media_source;
 

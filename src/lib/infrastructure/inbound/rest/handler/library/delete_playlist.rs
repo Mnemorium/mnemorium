@@ -1,3 +1,5 @@
+//! The `delete_playlist` handler: delete a music playlist.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -9,12 +11,6 @@ use crate::infrastructure::inbound::rest::handler::library::parse_playlist_id;
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Delete a music playlist and its track placements.
-///
-/// The owner and the Root Admin may delete a playlist. A caller who can read a
-/// playlist but may not manage it answers `403 Forbidden`; one that cannot read
-/// it answers `404 Not Found`. The shared recordings, audio and files
-/// survive.
 #[utoipa::path(
     delete,
     operation_id = "delete_playlist",
@@ -62,6 +58,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
     security(
         ("bearer_auth" = [])
     ),
+    description = "The owner and the Root Admin may delete a playlist. A caller who can read a\nplaylist but may not manage it answers `403 Forbidden`; one that cannot read\nit answers `404 Not Found`. The shared recordings, audio and files\nsurvive.",
     summary = "Delete a music playlist"
 )]
 pub(crate) async fn delete_playlist(

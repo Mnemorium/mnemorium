@@ -1,3 +1,5 @@
+//! The `get_video_file` handler: redirect a video to its stored file.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
@@ -9,7 +11,6 @@ use crate::infrastructure::inbound::rest::handler::asset::{asset_file_href, pars
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference};
 
-/// Redirect the typed video to its backing file.
 #[utoipa::path(
     get,
     operation_id = "get_video_file",

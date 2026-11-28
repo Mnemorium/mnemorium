@@ -1,96 +1,72 @@
+//! The `Series` model.
+
 use chrono::NaiveDate;
 
 use crate::domain::NumericID;
 use crate::domain::model::Season;
 
-/// Error returned when initialising a `Series`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum SeriesError {
-    /// A genre identifier is empty.
     #[error("a genre identifier must not be empty")]
     EmptyGenre,
-    /// The `name` is empty.
     #[error("name must not be empty")]
     NameEmpty,
 }
 
-/// A show the server holds, with its seasons.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Series {
-    /// Country of origin of the show, when known.
     country_of_origin: Option<String>,
-    /// Identifier of the image holding the show's artwork, when set.
     cover_image_id: Option<NumericID>,
-    /// Date of the first airing of the show, when known.
     first_air_date: Option<NaiveDate>,
-    /// Identifiers of the genres the show is associated with.
     genre_ids: Vec<String>,
-    /// Unique identifier of the show.
     id: NumericID,
-    /// Name of the show.
     name: String,
-    /// Plot of the show.
     plot: String,
-    /// Seasons of the show, in order.
     seasons: Vec<Season>,
 }
 
 impl Series {
-    /// Return the country of origin of the show, if known.
     #[must_use]
     pub(crate) fn country_of_origin(&self) -> Option<&str> {
         self.country_of_origin.as_deref()
     }
 
-    /// Return the identifier of the image holding the show's artwork, if any.
     #[must_use]
     pub(crate) fn cover_image_id(&self) -> Option<NumericID> {
         self.cover_image_id
     }
 
-    /// Return the date of the first airing, if known.
     #[must_use]
     pub(crate) fn first_air_date(&self) -> Option<NaiveDate> {
         self.first_air_date
     }
 
-    /// Return the identifiers of the genres the show is associated with.
     #[must_use]
     pub(crate) fn genre_ids(&self) -> &[String] {
         &self.genre_ids
     }
 
-    /// Return the unique identifier.
     #[must_use]
     pub(crate) fn id(&self) -> NumericID {
         self.id
     }
 
-    /// Return the name.
     #[must_use]
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    /// Return the plot.
     #[must_use]
     pub(crate) fn plot(&self) -> &str {
         &self.plot
     }
 
-    /// Return the seasons, in order.
     #[must_use]
     pub(crate) fn seasons(&self) -> &[Season] {
         &self.seasons
     }
 
-    /// Initialise a new `Series`, validating `name` and `genre_ids`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SeriesError::NameEmpty`] when `name` is empty, and
-    /// [`SeriesError::EmptyGenre`] when a genre identifier is empty.
     pub(crate) fn try_new(
         id: NumericID,
         name: String,

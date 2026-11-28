@@ -16,32 +16,13 @@ use crate::domain::model::{ClientIpHeader, RateLimit};
 use crate::infrastructure::inbound::rest::{ApiError, AppState};
 use crate::infrastructure::outbound::RateLimitCleanup;
 
-/// A [`KeyExtractor`] that trusts one declared client-address header from the
-/// configured proxy addresses.
-///
-/// The key is the immediate peer address unless the peer is a trusted proxy. In
-/// that case the client address comes from the single header the operator
-/// declared the proxy overwrites (`client_ip_header`), walking a chain
-/// right-to-left and skipping trusted hops. Because only that one header is
-/// read, a client cannot influence the key by sending a different header
-/// family: if the declared header is absent or unparseable, the peer address is
-/// used.
 #[derive(Debug, Clone)]
 struct TrustedProxyKeyExtractor {
-    /// Header the trusted proxy overwrites with the client address.
     header: ClientIpHeader,
-    /// Addresses whose forwarded headers are trusted.
     trusted: Arc<[IpAddr]>,
 }
 
 impl TrustedProxyKeyExtractor {
-    /// Return the client address for `request`, or `None` when no peer address
-    /// is available.
-    ///
-    /// A peer outside the trusted set is the client. For a trusted peer the
-    /// declared header supplies the forwarded chain, which is walked
-    /// right-to-left and skipped over the trusted hops; a header the extractor
-    /// cannot read leaves the peer as the client.
     fn client_address<T>(&self, request: &Request<T>) -> Option<IpAddr> {
         let peer = request
             .extensions()
@@ -81,7 +62,6 @@ impl TrustedProxyKeyExtractor {
         Some(forwarded.unwrap_or(peer))
     }
 
-    /// Create a new extractor trusting `trusted` and reading `header`.
     #[must_use]
     pub(crate) fn new(header: ClientIpHeader, trusted: Vec<IpAddr>) -> Self {
         Self {
@@ -100,29 +80,16 @@ impl KeyExtractor for TrustedProxyKeyExtractor {
     }
 }
 
-/// A process-lifetime login rate limiter and its periodic cleanup.
-///
-/// It is the stateful adapter the login route is wrapped with: the composition
-/// root constructs it once (`STY-RUST-064`) and hands it to the
-/// router builder, which applies it to the `login` route. The `governor`
-/// concrete types stay private to this module.
 pub(crate) struct LoginRateLimiter {
-    /// The wired governor layer, erased behind `apply`.
     apply: Box<dyn Fn(OpenApiRouter<AppState>) -> OpenApiRouter<AppState> + Send + Sync>,
 }
 
 impl LoginRateLimiter {
-    /// Apply the limiter to the `login` sub-router.
     #[must_use]
     pub(crate) fn apply(&self, router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         (self.apply)(router)
     }
 
-    /// Build the login limiter from `rate_limit`, with its prune upkeep.
-    ///
-    /// A validated [`RateLimit`] cannot make the governor configuration
-    /// invalid; should it ever be, the limiter is skipped so the endpoint stays
-    /// reachable.
     #[must_use]
     pub(crate) fn new(rate_limit: &RateLimit) -> (Self, RateLimitCleanup) {
         if rate_limit.trusted_proxies().is_empty() {
@@ -139,7 +106,6 @@ impl LoginRateLimiter {
     }
 }
 
-/// Build the governor layer for `extractor` and its prune closure.
 fn build<K>(rate_limit: &RateLimit, extractor: K) -> (LoginRateLimiter, RateLimitCleanup)
 where
     K: KeyExtractor + Send + Sync + 'static,
@@ -168,7 +134,6 @@ where
     )
 }
 
-/// Parse a single address, trimming surrounding whitespace and brackets.
 fn parse_address(value: &str) -> Option<IpAddr> {
     value
         .trim()
@@ -178,10 +143,6 @@ fn parse_address(value: &str) -> Option<IpAddr> {
         .ok()
 }
 
-/// Map a governor rejection onto the API error envelope.
-///
-/// A rejected attempt is a reviewable security event (`OBS-005`, `OBS-006`).
-/// The client address is personal data and is never logged (`OBS-004`).
 fn rate_limit_error(error: GovernorError) -> Response {
     match error {
         GovernorError::TooManyRequests { headers, .. } => {
@@ -215,7 +176,6 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Build a request whose peer is `peer` and that carries `headers`.
     fn request(peer: &str, headers: &[(&str, &str)]) -> Result<Request<()>, Box<dyn Error>> {
         let mut builder = Request::builder().extension(ConnectInfo(peer.parse::<SocketAddr>()?));
         for &(name, value) in headers {

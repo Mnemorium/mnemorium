@@ -1,3 +1,5 @@
+//! The `apply_movie_metadata` handler: apply external metadata to a film.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use tracing::warn;
@@ -10,12 +12,6 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Apply external metadata to a film.
-///
-/// Only a caller whose `library.manage` scope covers the film may write it. The
-/// provider reference is resolved once and its name, plot, release date,
-/// country of origin and genres replace the stored values; a value the provider
-/// does not report is cleared. The cover and the backing video are untouched.
 #[utoipa::path(
     post,
     operation_id = "apply_movie_metadata",
@@ -90,6 +86,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Only a caller whose `library.manage` scope covers the film may write it. The\nprovider reference is resolved once and its name, plot, release date,\ncountry of origin and genres replace the stored values; a value the provider\ndoes not report is cleared. The cover and the backing video are untouched.",
     summary = "Apply external metadata to a film"
 )]
 pub(crate) async fn post_movie_apply(

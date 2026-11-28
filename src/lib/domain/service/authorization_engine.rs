@@ -13,53 +13,31 @@ use crate::domain::model::{
     ResourceRole, User, Visibility,
 };
 
-/// Why a decision allowed or denied an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) enum Reason {
-    /// No grant, ownership, role, visibility or relation lend matched.
     Default,
-    /// A matching grant carried the `Deny` effect.
     Deny,
-    /// A matching grant allowed the action.
     Grant,
-    /// The caller read its own `User` resource.
     OwnAccount,
-    /// The caller owns the resource or one of its ancestors.
     Owner,
-    /// A relation container lent its read actions.
     Relation,
-    /// The caller is the root.
     Root,
-    /// The upload owner-only rule decided the request.
     Upload,
-    /// The resource's visibility tier allowed the action.
     Visibility,
 }
 
-/// The recorded cause of a decision.
-///
-/// The explanation is what the permission API and the `authz_failed` log
-/// event read; it names the reason, the grants that matched, the denying
-/// grant, the authorization path and the resource's visibility.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Explanation {
-    /// Whether the decision allowed the action.
     allowed: bool,
-    /// The addressed resource followed by its authorization parents.
     auth_path: Vec<ResourceRef>,
-    /// Identifier of the grant that denied the action, when one did.
     denied_by: Option<NumericID>,
-    /// Identifiers of every grant that matched the action.
     matched: Vec<NumericID>,
-    /// Why the decision allowed or denied the action.
     reason: Reason,
-    /// Visibility of the addressed resource.
     visibility: Visibility,
 }
 
 impl Reason {
-    /// Render the reason as its wire representation (`owner`).
     #[must_use]
     pub(crate) fn as_wire(self) -> &'static str {
         match self {
@@ -77,71 +55,59 @@ impl Reason {
 }
 
 impl Explanation {
-    /// Return whether the decision allowed the action.
     #[must_use]
     pub(crate) fn allowed(&self) -> bool {
         self.allowed
     }
 
-    /// Return the addressed resource followed by its authorization parents.
     #[must_use]
     pub(crate) fn auth_path(&self) -> &[ResourceRef] {
         &self.auth_path
     }
 
-    /// Return the identifier of the grant that denied the action.
     #[must_use]
     pub(crate) fn denied_by(&self) -> Option<NumericID> {
         self.denied_by
     }
 
-    /// Return the identifiers of every grant that matched the action.
     #[must_use]
     pub(crate) fn matched(&self) -> &[NumericID] {
         &self.matched
     }
 
-    /// Return why the decision allowed or denied the action.
     #[must_use]
     pub(crate) fn reason(&self) -> Reason {
         self.reason
     }
 
-    /// Return the visibility of the addressed resource.
     #[must_use]
     pub(crate) fn visibility(&self) -> Visibility {
         self.visibility
     }
 }
 
-/// One authorization decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Decision {
-    /// Why the decision allowed or denied the action.
     explanation: Explanation,
 }
 
 impl Decision {
-    /// Return the recorded cause of the decision.
     #[must_use]
     pub(crate) fn explanation(&self) -> &Explanation {
         &self.explanation
     }
 
-    /// Return whether the decision allowed the action.
     #[must_use]
     pub(crate) fn is_allowed(&self) -> bool {
         self.explanation.allowed
     }
 }
 
-/// The authorization decision engine.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct Authorization;
 
 impl Authorization {
-    /// Decide whether `caller` may perform `action` on the addressed resource.
     #[must_use]
     pub(crate) fn authorize(
         caller: &User,
@@ -152,7 +118,6 @@ impl Authorization {
         Self::evaluate(caller, access, action, child_kind, true)
     }
 
-    /// Build a decision from the rule that decided it and the matched grants.
     fn decision(
         access: &ResourceAccess,
         allowed: bool,
@@ -181,11 +146,6 @@ impl Authorization {
         }
     }
 
-    /// Evaluate one access bundle, optionally lending through relations.
-    ///
-    /// The order is fixed: upload owner-only, the root, the own-account read,
-    /// any matching `Deny`, any matching `Allow` from ownership, a grant, the
-    /// role, visibility or a relation's read lend, and otherwise `Deny`.
     fn evaluate(
         caller: &User,
         access: &ResourceAccess,
@@ -195,7 +155,7 @@ impl Authorization {
     ) -> Decision {
         let resource = access.resource();
 
-        // An upload is decided owner-only before every other rule, including
+        // important: An upload is decided owner-only before every other rule, including
         // the root's bypass. No grant widens it.
         if resource.kind() == ResourceKind::Upload {
             return Self::decision(
@@ -227,7 +187,6 @@ impl Authorization {
             .collect();
         let matched: Vec<NumericID> = matching.iter().map(|grant| grant.id()).collect();
 
-        // A deny wins over every allow, wherever it sits on the chain.
         if let Some(deny) = matching
             .iter()
             .find(|grant| grant.effect() == GrantEffect::Deny)
@@ -268,7 +227,6 @@ impl Authorization {
         Self::decision(access, false, Reason::Default, matched, None)
     }
 
-    /// Return whether a relation may lend `action`.
     #[must_use]
     fn is_lent_action(action: Action) -> bool {
         matches!(
@@ -277,7 +235,6 @@ impl Authorization {
         )
     }
 
-    /// Return whether a grant belongs to the addressed resource or an ancestor.
     #[must_use]
     fn on_chain(access: &ResourceAccess, grant: &Grant) -> bool {
         grant.resource_id() == access.resource().resource_id()
@@ -287,7 +244,6 @@ impl Authorization {
                 .any(|ancestor| ancestor.resource_id() == grant.resource_id())
     }
 
-    /// Return whether the implicit owner allows `action`.
     #[must_use]
     fn owner_allows(caller: &User, access: &ResourceAccess, action: Action) -> bool {
         access
@@ -297,7 +253,6 @@ impl Authorization {
             .is_some_and(|owner_id| owner_id == caller.id() && ResourceRole::Owner.includes(action))
     }
 
-    /// Return whether the resource's visibility grants `action`.
     #[must_use]
     fn visibility_allows(visibility: Visibility, action: Action) -> bool {
         match visibility {

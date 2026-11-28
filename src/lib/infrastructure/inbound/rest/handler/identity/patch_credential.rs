@@ -1,3 +1,5 @@
+//! The `patch_credential` handler: change the password behind a credential.
+
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -11,19 +13,14 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Payload to change the password behind a credential.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to change the password behind a credential.")]
 #[non_exhaustive]
 pub(crate) struct PatchCredentialRequest {
-    /// New password; never returned by the API.
-    ///
-    /// Must be at least 8 characters long and contain at least one symbol
-    /// (a non-alphanumeric character).
     #[schema(write_only, min_length = 8, pattern = r"[^A-Za-z0-9]")]
     pub password: String,
 }
 
-/// Map a change-password error to its API error.
 impl From<PatchCredentialError> for ApiError {
     fn from(err: PatchCredentialError) -> Self {
         match err {
@@ -36,13 +33,6 @@ impl From<PatchCredentialError> for ApiError {
     }
 }
 
-/// Change the password behind a credential.
-///
-/// Only the Root Admin (user identifier `0`, role `Admin`) may invoke this
-/// endpoint; any other authenticated caller is rejected with `403`. The Root
-/// Admin may change its own credential as well as the credential of any other
-/// user. The new password must satisfy the password policy: at least 8
-/// characters long and containing at least one symbol.
 #[utoipa::path(
     patch,
     operation_id = "patch_credential",
@@ -109,6 +99,7 @@ impl From<PatchCredentialError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Only the Root Admin (user identifier `0`, role `Admin`) may invoke this\nendpoint; any other authenticated caller is rejected with `403`. The Root\nAdmin may change its own credential as well as the credential of any other\nuser. The new password must satisfy the password policy: at least 8\ncharacters long and containing at least one symbol.",
     summary = "Change the password behind a credential"
 )]
 pub(crate) async fn patch_credential(

@@ -1,40 +1,34 @@
+//! The `DeleteGalleryItem` use-case port.
+
 use std::future::Future;
 use std::pin::Pin;
 
 use crate::domain::NumericID;
 
-/// Command to delete one item of a gallery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct DeleteGalleryItemCommand {
-    /// Identifier of the authenticated caller.
     caller_id: NumericID,
-    /// Identifier of the gallery the item belongs to.
     gallery_id: NumericID,
-    /// Identifier of the item to delete.
     gallery_item_id: NumericID,
 }
 
 impl DeleteGalleryItemCommand {
-    /// Return the identifier of the authenticated caller.
     #[must_use]
     pub(crate) fn caller_id(&self) -> NumericID {
         self.caller_id
     }
 
-    /// Return the identifier of the gallery the item belongs to.
     #[must_use]
     pub(crate) fn gallery_id(&self) -> NumericID {
         self.gallery_id
     }
 
-    /// Return the identifier of the item to delete.
     #[must_use]
     pub(crate) fn gallery_item_id(&self) -> NumericID {
         self.gallery_item_id
     }
 
-    /// Create a new delete-gallery-item command.
     #[must_use]
     pub(crate) fn new(
         caller_id: NumericID,
@@ -49,31 +43,23 @@ impl DeleteGalleryItemCommand {
     }
 }
 
-/// Error returned when deleting one item of a gallery.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum DeleteGalleryItemError {
-    /// The caller is not allowed to delete items of the gallery.
     #[error("the caller is not allowed to delete items of this gallery")]
     Forbidden,
-    /// The authenticated caller does not exist anymore.
     #[error("the authenticated user does not exist")]
     NoSuchCaller,
-    /// No gallery matches the requested identifier.
     #[error("a gallery with this identifier does not exist")]
     NoSuchGallery,
-    /// No item matches the requested identifier in the requested gallery.
     #[error("an item with this identifier does not exist in this gallery")]
     NoSuchItem,
-    /// An unexpected or unmapped error occurred.
     #[error("an unknown error occurred: {0}")]
     Unknown(#[source] anyhow::Error),
 }
 
-/// Use case for deleting one item of a gallery.
 #[cfg_attr(test, mockall::automock)]
 pub(crate) trait DeleteGalleryItemUseCase: Send + Sync {
-    /// Delete the requested item of the gallery.
     fn execute<'future>(
         &'future self,
         command: DeleteGalleryItemCommand,

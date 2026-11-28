@@ -1,3 +1,5 @@
+//! The `LoginUser` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -11,22 +13,16 @@ use crate::domain::port::{
     UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for authenticating a user.
 pub(crate) struct LoginUser<F, H, P, L: ?Sized> {
-    /// Limiter counting attempts per account.
     attempt_limiter: Arc<L>,
-    /// Hasher for user passwords.
     password_hasher: Arc<H>,
-    /// Provider issuing and validating tokens.
     token_provider: Arc<P>,
-    /// Factory opening the unit of work wrapping the authentication.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, H: PasswordHasher, P: TokenProvider, L: LoginAttemptLimiter + ?Sized>
     LoginUser<F, H, P, L>
 {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -70,7 +66,7 @@ where
                 .map_err(|error| LoginUserError::Unknown(error.into()))?;
 
             let result = async {
-                // The submitted value is a username or an email address. A
+                // important: The submitted value is a username or an email address. A
                 // value that matches a username resolves as that username even
                 // when another account's email address matches it too; only
                 // when no username matches is it looked up as an email address.
@@ -93,7 +89,7 @@ where
                         .map_err(|error| LoginUserError::Unknown(error.into()))?;
                 }
                 let Some(user) = found.into_iter().next() else {
-                    // An identifier that resolves to no account is throttled
+                    // important: An identifier that resolves to no account is throttled
                     // under a derived key, so a `429` cannot reveal whether it
                     // exists.
                     if let Some(wait) =
@@ -101,7 +97,7 @@ where
                     {
                         return Err(LoginUserError::RateLimited(wait));
                     }
-                    // Spend the same password work as a real verification on
+                    // important: Spend the same password work as a real verification on
                     // the absent-user branch, then report an unknown identifier.
                     // A backend fault surfaces as an internal error, exactly as
                     // it does on the known-user branch.
@@ -112,8 +108,6 @@ where
                     return Err(LoginUserError::InvalidIdentifier);
                 };
 
-                // The account dimension is checked before any password work, so
-                // attempts against one account are slowed across client addresses.
                 if let Some(wait) = attempt_limiter.check(LoginAttemptKey::User(user.id())) {
                     return Err(LoginUserError::RateLimited(wait));
                 }
@@ -178,7 +172,7 @@ where
                         error,
                         LoginUserError::InvalidIdentifier | LoginUserError::InvalidPassword
                     ) {
-                        // The event names its reason and nothing the client sent:
+                        // important: The event names its reason and nothing the client sent:
                         // no username, email address or derived value reaches a
                         // sink, and the rejection is uniform across the two
                         // branches.
@@ -189,11 +183,7 @@ where
                             "rejected an authentication attempt"
                         );
                     }
-                    if let Err(_rollback_error) = unit_of_work.rollback().await {
-                        // The unit-of-work adapter owns the rollback-failure
-                        // log (`OBS-002`); the use case returns the original
-                        // business error (`STY-RUST-031`).
-                    }
+                    if let Err(_rollback_error) = unit_of_work.rollback().await {}
                     Err(error)
                 }
             }
@@ -222,13 +212,9 @@ mod tests {
     type UseCase =
         LoginUser<TestFactory, MockPasswordHasher, MockTokenProvider, MockLoginAttemptLimiter>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
@@ -1264,7 +1250,6 @@ mod tests {
     async fn login_user_identifier_matching_a_username_wins_over_an_email()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the username lookup returns an account, so the email lookup
-        // must not run even though another account's address might match.
         let harness = {
             let setup: Box<
                 dyn FnOnce(

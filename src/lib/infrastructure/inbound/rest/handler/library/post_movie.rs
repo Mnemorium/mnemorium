@@ -1,3 +1,5 @@
+//! The `post_movie` handler: create a film from a video.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -12,30 +14,23 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create a film from a video.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create a film from a video.")]
 #[non_exhaustive]
 pub(crate) struct PostMovieRequest {
-    /// Country of origin as an ISO 3166-1 alpha-2 code, when known.
     #[schema(example = "US", pattern = "^[A-Za-z]{2}$")]
     pub country_of_origin: Option<String>,
-    /// Identifier of the image holding the film's artwork, when set.
     #[schema(example = 1)]
     pub cover_image_id: Option<NumericID>,
-    /// Genres of the film.
     #[schema(min_length = 1)]
     pub genres: Option<Vec<String>>,
-    /// Name of the film; must not begin or end with whitespace. The submitted
-    /// value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
         pattern = r"^[^\s\u0085](?:[\s\S]*[^\s\u0085])?$"
     )]
     pub name: String,
-    /// Plot of the film, when known.
     pub plot: Option<String>,
-    /// Date of the release, in `YYYY-MM-DD` form, when known.
     #[schema(
         format = "date",
         min_length = 10,
@@ -43,16 +38,10 @@ pub(crate) struct PostMovieRequest {
         example = "1959-08-17"
     )]
     pub release_date: Option<String>,
-    /// Identifier of the video backing the film.
     #[schema(example = 1)]
     pub video_id: NumericID,
 }
 
-/// Create a film from a video.
-///
-/// Creating a film requires the `CreateChild` action on the catalogue with the
-/// film child kind. The write is an upsert by `video_id`: a film already backed
-/// by the video is returned unchanged with `200 OK`.
 #[utoipa::path(
     post,
     operation_id = "post_movie",
@@ -127,6 +116,7 @@ pub(crate) struct PostMovieRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Creating a film requires the `CreateChild` action on the catalogue with the\nfilm child kind. The write is an upsert by `video_id`: a film already backed\nby the video is returned unchanged with `200 OK`.",
     summary = "Create a film from a video"
 )]
 pub(crate) async fn post_movie(

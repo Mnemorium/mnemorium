@@ -3,8 +3,8 @@
 //! Both adapters classify every failure at this boundary: the raw `reqwest`
 //! error, whose `Display` can carry the request address and therefore an `OMDb`
 //! query key, is never propagated or logged. A failure is reported as a
-//! value-less [`ExternalServiceError`] and logged once as the catalogued
-//! `port_fault` with its stable classification (`OBS-002`, `OBS-003`).
+//! value-less [`ExternalServiceError`] and logged once with its stable
+//! classification.
 //!
 //! Artwork is untrusted content fetched from a provider-supplied address, so
 //! the download is https-only, restricted to the provider's own image hosts,
@@ -32,39 +32,25 @@ use tracing::{error, warn};
 use crate::domain::model::{Artwork, ProviderId};
 use crate::domain::port::ExternalServiceError;
 
-/// Largest artwork the server accepts, in bytes.
 pub(crate) const ARTWORK_MAX_BYTES: usize = 5 * 1024 * 1024;
 
-/// Maximum time one artwork download may take.
 const ARTWORK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Number of redirect hops one archive download may take before it is abandoned.
 const ARTWORK_MAX_REDIRECTS: usize = 3;
 
-/// Time one metadata request may take.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Client downloading provider artwork under the adapter's policy.
 pub(crate) struct ArtworkClient {
-    /// Hosts the client accepts; each adapter supplies its provider's own list.
     allowed_hosts: Vec<String>,
-    /// Client that never follows a redirect and bounds one download's time.
     client: Client,
-    /// Whether the address must use https.
     secure_only: bool,
 }
 
 impl ArtworkClient {
-    /// Return whether `host` is one the client accepts.
-    ///
-    /// An entry admits the host itself and every subdomain of it, because the
-    /// Cover Art Archive serves each image from a per-item CDN subdomain such as
-    /// `dn710607.ca.archive.org`.
     pub(crate) fn accepts_host(&self, host: &str) -> bool {
         host_is_allowed(&self.allowed_hosts, host)
     }
 
-    /// Read `response` as artwork under the size and content rules.
     async fn download(&self, provider: ProviderId, mut response: Response) -> Option<Artwork> {
         if !response.status().is_success() {
             return Self::reject(provider, "status");
@@ -92,12 +78,6 @@ impl ArtworkClient {
         Some(Artwork::new(bytes, media_type))
     }
 
-    /// Download the artwork at `address` for `provider`.
-    ///
-    /// Returns `None` and emits one catalogued event when the address is not
-    /// accepted, the download fails, or the content is too large or not an
-    /// image. A redirect is never followed: the response itself must be the
-    /// image.
     pub(crate) async fn fetch(&self, provider: ProviderId, address: &str) -> Option<Artwork> {
         let url = self.permitted_url(provider, address, false)?;
         let Ok(response) = self.client.get(url).send().await else {
@@ -106,21 +86,13 @@ impl ArtworkClient {
         self.download(provider, response).await
     }
 
-    /// Download the artwork at `address`, following the provider's own hops.
-    ///
-    /// The Cover Art Archive names its images in plain http on its own host and
-    /// redirects every download on to `archive.org`, so an allow-listed http
-    /// address is upgraded to https before the request and each hop is re-checked
-    /// against the allow-list. The same size, time and content rules apply to the
-    /// bytes that finally arrive, and a hop out of the allow-list yields no
-    /// artwork and one event.
     pub(crate) async fn fetch_redirected(
         &self,
         provider: ProviderId,
         address: &str,
     ) -> Option<Artwork> {
         let url = self.permitted_url(provider, address, true)?;
-        // The hop grant belongs to the archive download alone, so the client that
+        // important: The hop grant belongs to the archive download alone, so the client that
         // follows it is built here and the shared `client` keeps refusing
         // redirects for every other adapter.
         let allowed = self.allowed_hosts.clone();
@@ -150,10 +122,6 @@ impl ArtworkClient {
         self.download(provider, response).await
     }
 
-    /// Create a client that accepts one plain-http test host.
-    ///
-    /// The policy is otherwise unchanged, so a test still proves the host
-    /// allow-list and the hop limit.
     #[cfg(test)]
     pub(crate) fn for_test(host: &str) -> Self {
         let client = Client::builder()
@@ -168,14 +136,11 @@ impl ArtworkClient {
         }
     }
 
-    /// Create a client accepting `hosts` under the production policy.
     pub(crate) fn new(hosts: &[&str]) -> Self {
         let client = Client::builder()
             .redirect(Policy::none())
             .timeout(ARTWORK_TIMEOUT)
             .build()
-            // A builder failure means the TLS backend cannot be initialised at
-            // all, which the first request then reports as a classified fault.
             .unwrap_or_default();
         Self {
             allowed_hosts: hosts.iter().map(|host| (*host).to_owned()).collect(),
@@ -184,10 +149,6 @@ impl ArtworkClient {
         }
     }
 
-    /// Validate `address` and return the URL to request.
-    ///
-    /// `upgrade` allows an allow-listed plain-http address to be re-schemed to
-    /// https rather than refused, which is what the archive's index names.
     fn permitted_url(&self, provider: ProviderId, address: &str, upgrade: bool) -> Option<Url> {
         let Ok(mut url) = Url::parse(address) else {
             return Self::reject(provider, "address");
@@ -209,7 +170,6 @@ impl ArtworkClient {
         Some(url)
     }
 
-    /// Emit the artwork-failure event for `provider` and yield no artwork.
     fn reject<T>(provider: ProviderId, reason: &str) -> Option<T> {
         warn!(
             target: "security",
@@ -222,10 +182,6 @@ impl ArtworkClient {
     }
 }
 
-/// Return whether `host` is one of `hosts` or a subdomain of one.
-///
-/// The comparison is case-insensitive and an entry must be the whole host or a
-/// dot-delimited suffix, so `notarchive.org` is not an `archive.org` subdomain.
 fn host_is_allowed(hosts: &[String], host: &str) -> bool {
     hosts.iter().any(|entry| {
         if host.eq_ignore_ascii_case(entry) {
@@ -244,12 +200,6 @@ fn host_is_allowed(hosts: &[String], host: &str) -> bool {
     })
 }
 
-/// Classify a non-success response status onto the port's error family.
-///
-/// # Errors
-///
-/// Returns the [`ExternalServiceError`] the status means when it is not a
-/// success.
 pub(crate) fn classify_status(status: StatusCode) -> Result<(), ExternalServiceError> {
     if status.is_success() {
         return Ok(());
@@ -266,7 +216,6 @@ pub(crate) fn classify_status(status: StatusCode) -> Result<(), ExternalServiceE
     Err(error)
 }
 
-/// Classify a `reqwest` failure without carrying any of its detail.
 pub(crate) fn classify_transport_error(failure: &reqwest::Error) -> ExternalServiceError {
     if failure.is_timeout() {
         ExternalServiceError::Timeout
@@ -281,15 +230,6 @@ pub(crate) fn classify_transport_error(failure: &reqwest::Error) -> ExternalServ
     }
 }
 
-/// Read and decode one provider payload.
-///
-/// The body is read before it is decoded, so a transport failure is classified
-/// like any other and a malformed body is a deserialization failure.
-///
-/// # Errors
-///
-/// Returns the classified [`ExternalServiceError`] when the body cannot be read
-/// or does not decode into `T`.
 pub(crate) async fn read_payload<T: DeserializeOwned>(
     response: Response,
 ) -> Result<T, ExternalServiceError> {
@@ -300,11 +240,6 @@ pub(crate) async fn read_payload<T: DeserializeOwned>(
     serde_json::from_slice(&bytes).map_err(|_| ExternalServiceError::DeserializationFailure)
 }
 
-/// Build a provider address from a base, a path and the query pairs.
-///
-/// The pairs carry the search terms and, for a provider that authenticates by
-/// query string, the API key; the built address is never logged or returned in
-/// an error.
 pub(crate) fn request_url(base: &str, path: &str, pairs: &[(&str, &str)]) -> Option<Url> {
     let mut url = Url::parse(&format!("{base}{path}")).ok()?;
     {
@@ -316,8 +251,6 @@ pub(crate) fn request_url(base: &str, path: &str, pairs: &[(&str, &str)]) -> Opt
     Some(url)
 }
 
-/// Emit the catalogued `port_fault` (`error`) for one classified provider
-/// failure (`OBS-002`, `OBS-005`, `OBS-006`).
 pub(crate) fn log_provider_fault(operation: &str, classification: &str) {
     error!(
         target: "security",
@@ -336,10 +269,8 @@ mod tests {
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// The golden payload the stub serves.
     const MOVIE: &str = include_str!("reqwest/fixtures/omdb/movie.json");
 
-    /// The malformed body the stub serves.
     const MALFORMED: &[u8] = include_bytes!("reqwest/fixtures/malformed.json");
 
     #[tokio::test]

@@ -1,3 +1,5 @@
+//! The `get_playlist_track` handler: fetch one track of a music playlist.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -10,11 +12,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one track of one music playlist by its zero-based index.
-///
-/// Any authenticated caller who can read the playlist may read a track. The
-/// track is scoped to the playlist named in the path, so a track of another
-/// playlist is reported as missing.
 #[utoipa::path(
     get,
     operation_id = "get_playlist_track",
@@ -65,6 +62,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller who can read the playlist may read a track. The\ntrack is scoped to the playlist named in the path, so a track of another\nplaylist is reported as missing.",
     summary = "Fetch one track of a music playlist"
 )]
 pub(crate) async fn get_playlist_track(

@@ -1,8 +1,9 @@
+//! The `MediaNameInterpreter` domain service.
+
 use std::mem::take;
 
 use crate::domain::model::{EpisodePosition, MediaQuery, VideoKind};
 
-/// Folder and file names that denote an extra rather than the work itself.
 const EXTRAS: &[&str] = &[
     "behind the scenes",
     "bonus",
@@ -24,7 +25,6 @@ const EXTRAS: &[&str] = &[
     "trailers",
 ];
 
-/// Folder names that group a library rather than name a work.
 const GENERIC_FOLDERS: &[&str] = &[
     "download",
     "downloads",
@@ -42,19 +42,14 @@ const GENERIC_FOLDERS: &[&str] = &[
     "watch",
 ];
 
-/// Largest episode index a name may carry.
 const MAX_EPISODE: u32 = 999;
 
-/// Largest season index a name may carry.
 const MAX_SEASON: u32 = 99;
 
-/// Newest year a release or first-air date may carry.
 const MAX_YEAR: u32 = 2100;
 
-/// Oldest year a release or first-air date may carry.
 const MIN_YEAR: u32 = 1878;
 
-/// Tokens a release group uses that never belong to a title.
 const RELEASE_TOKENS: &[&str] = &[
     "10bit",
     "4k",
@@ -125,56 +120,31 @@ const RELEASE_TOKENS: &[&str] = &[
     "yify",
 ];
 
-/// File extensions a media file carries.
 const VIDEO_EXTENSIONS: &[&str] = &[
     "3gp", "avi", "divx", "flv", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "ogm",
     "ogv", "rmvb", "ts", "vob", "webm", "wmv",
 ];
 
-/// What one media name or path segment yields.
 struct ParsedName {
-    /// Episode index, when the segment supports one.
     episode: Option<u32>,
-    /// Season index, when the segment supports one.
     season: Option<u32>,
-    /// Title built from the tokens that survive classification.
     title: String,
-    /// Title that keeps the year token, when a numeric title could own it.
     title_with_year: Option<String>,
-    /// Release or first-air year, when the segment supports one.
     year: Option<u32>,
 }
 
-/// One token of a name, with the lowercased form used to classify it.
 struct Token {
-    /// Whether the token sat inside a bracket group.
     bracketed: bool,
-    /// Lowercased form used for classification.
     lower: String,
-    /// Original text, preserved for the title.
     text: String,
 }
 
-/// Service turning a media name or root-relative path into ordered search queries.
-///
-/// The interpretation is pure: it takes the best human-meaningful name the caller
-/// has and returns an ordered, de-duplicated list of hypotheses, most supported
-/// first. Anything the name does not support is absent rather than invented: no
-/// year, no season and no episode is ever fabricated, and a name with nothing
-/// usable yields an empty list.
 #[non_exhaustive]
 pub(crate) struct MediaNameInterpreter;
 
 impl MediaNameInterpreter {
-    /// Interpret `name` as an ordered list of search queries, most supported first.
-    ///
-    /// The order is evidence-based: a query backed by a folder precedes one
-    /// backed only by the file name, each distinct query appears once, and a
-    /// numeric token that could be either part of the title or the year yields
-    /// both hypotheses rather than one guess.
     #[must_use]
     pub(crate) fn interpret(name: &str) -> Vec<MediaQuery> {
-        // A disc folder groups the parts of a multi-disc release.
         let is_disc_folder = |value: &str| -> bool {
             let normalized = normalized_words(value);
             if normalized.starts_with("disc ") || normalized.starts_with("disk ") {
@@ -186,12 +156,10 @@ impl MediaNameInterpreter {
                     .is_some_and(|rest| parse_digits(rest, 2).is_some())
             })
         };
-        // A generic folder groups a library rather than naming a work.
         let is_generic_folder = |title: &str| -> bool {
             let normalized = normalized_words(title);
             GENERIC_FOLDERS.contains(&normalized.as_str())
         };
-        // The nearest parent segment that names the work.
         let nearest_work_folder = |segments: &[&str]| -> Option<ParsedName> {
             for segment in segments.iter().rev() {
                 if is_extras(segment)
@@ -322,7 +290,6 @@ impl MediaNameInterpreter {
     }
 }
 
-/// Append `title` as a query unless it is empty or already present.
 fn add_query(
     queries: &mut Vec<MediaQuery>,
     kind: VideoKind,
@@ -338,7 +305,6 @@ fn add_query(
     }
 }
 
-/// Return whether `value` names an extra rather than the work itself.
 fn is_extras(value: &str) -> bool {
     let normalized = normalized_words(value);
     EXTRAS.iter().any(|phrase| {
@@ -349,7 +315,6 @@ fn is_extras(value: &str) -> bool {
     })
 }
 
-/// Join title tokens, merging a run of single-character tokens into one word.
 fn join_title(tokens: &[String]) -> String {
     let mut words: Vec<String> = Vec::new();
     let mut acronym = String::new();
@@ -369,7 +334,6 @@ fn join_title(tokens: &[String]) -> String {
     words.join(" ")
 }
 
-/// Fold `value` to lowercase words separated by single spaces.
 fn normalized_words(value: &str) -> String {
     let mut normalized = String::new();
     let mut pending_space = false;
@@ -387,7 +351,6 @@ fn normalized_words(value: &str) -> String {
     normalized
 }
 
-/// Parse up to `max_digits` ASCII digits into a positive number.
 fn parse_digits(text: &str, max_digits: usize) -> Option<u32> {
     if text.is_empty() || text.len() > max_digits || !text.bytes().all(|byte| byte.is_ascii_digit())
     {
@@ -396,9 +359,7 @@ fn parse_digits(text: &str, max_digits: usize) -> Option<u32> {
     text.parse::<u32>().ok().filter(|value| *value > 0)
 }
 
-/// Parse one name or path segment into the evidence it carries.
 fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
-    // A two-token release tag, written as two tokens.
     let is_compound_release = |lower: &str, next: Option<&str>| -> bool {
         matches!(
             (lower, next),
@@ -410,7 +371,6 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
                 | ("dolby", Some("vision"))
         )
     };
-    // A release tag that carries a number.
     let is_release_pattern = |lower: &str| -> bool {
         let resolution = lower.strip_suffix('p').or_else(|| lower.strip_suffix('i'));
         if resolution.is_some_and(|digits| {
@@ -433,10 +393,8 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
         .iter()
         .any(|prefix| lower.starts_with(prefix))
     };
-    // A release token that never belongs to a title.
     let is_release =
         |lower: &str| -> bool { RELEASE_TOKENS.contains(&lower) || is_release_pattern(lower) };
-    // A character that separates two tokens.
     let is_separator = |character: char| -> bool {
         character.is_whitespace()
             || matches!(
@@ -466,7 +424,6 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
                     | '\u{2014}'
             )
     };
-    // Append the current token to the list and clear it.
     let push_token = |tokens: &mut Vec<Token>, current: &mut String, bracketed: bool| {
         let text = take(current);
         if text.is_empty() {
@@ -478,7 +435,6 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
             text,
         });
     };
-    // Split a segment into tokens, marking the ones inside a bracket group.
     let tokenize = |text: &str| -> Vec<Token> {
         let mut tokens = Vec::new();
         let mut current = String::new();
@@ -500,7 +456,6 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
         push_token(&mut tokens, &mut current, depth > 0);
         tokens
     };
-    // An empty remainder or a continued multi-episode marker.
     let is_episode_tail = |rest: &str| -> bool {
         if rest.is_empty() {
             return true;
@@ -510,7 +465,6 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
         };
         take_digits(tail).is_some_and(|(_, remainder)| remainder.is_empty())
     };
-    // A `1x02` style season-and-episode marker.
     let parse_cross = |text: &str| -> Option<(u32, u32)> {
         let (season, remainder) = take_digits(text)?;
         let rest = remainder.strip_prefix('x')?;
@@ -525,12 +479,10 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
         }
         Some((season, episode))
     };
-    // An `E02` style episode marker.
     let parse_episode_word = |text: &str| -> Option<u32> {
         let digits = text.strip_prefix('e')?;
         parse_digits(digits, 3)
     };
-    // An `S01E02[E03…]` style season-and-episode marker.
     let parse_season_episode = |text: &str| -> Option<(u32, u32)> {
         let (season, remainder) = take_digits(text.strip_prefix('s')?)?;
         let (episode, tail) = take_digits(remainder.strip_prefix('e')?)?;
@@ -544,12 +496,10 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
         }
         Some((season, episode))
     };
-    // An `S02` style season marker that carries no episode.
     let parse_season_word = |text: &str| -> Option<u32> {
         let digits = text.strip_prefix('s')?;
         parse_digits(digits, 2)
     };
-    // Split the trailing year off the surviving content tokens.
     let split_year = |content: Vec<String>| -> (String, Option<u32>, Option<String>) {
         let year = content
             .last()
@@ -647,7 +597,6 @@ fn parse_name(value: &str, season_hint: Option<u32>) -> ParsedName {
     }
 }
 
-/// Parse a `Season 2` or `S02` style folder.
 fn parse_season_folder(value: &str) -> Option<u32> {
     let normalized = normalized_words(value);
     if normalized == "specials" {
@@ -660,7 +609,6 @@ fn parse_season_folder(value: &str) -> Option<u32> {
     parse_digits(digits, 2)
 }
 
-/// Parse a four-digit release year.
 fn parse_year(text: &str) -> Option<u32> {
     if text.len() != 4 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -670,7 +618,6 @@ fn parse_year(text: &str) -> Option<u32> {
         .filter(|year| (MIN_YEAR..=MAX_YEAR).contains(year))
 }
 
-/// Split the leading digits off `text`, returning them with the remainder.
 fn take_digits(text: &str) -> Option<(u32, &str)> {
     let end = text
         .bytes()

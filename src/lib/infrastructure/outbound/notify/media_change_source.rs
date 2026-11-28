@@ -20,25 +20,14 @@ use tracing::warn;
 
 use crate::application::port::{MediaChange, MediaChangeSource, MediaChangeSourceError};
 
-/// Change source backed by the local filesystem watcher.
 pub(crate) struct NotifyMediaChangeSource {
-    /// Watcher kept alive for the source's lifetime; dropping it stops the
-    /// watch.
     _watcher: RecommendedWatcher,
-    /// Queue the watcher thread fills and the runtime drains.
     receiver: Mutex<UnboundedReceiver<Result<MediaChange, MediaChangeSourceError>>>,
 }
 
 impl NotifyMediaChangeSource {
-    /// Watch `root` recursively, delivering its changes over an internal queue.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MediaChangeSourceError::WatchFailed`] when the watch cannot be
-    /// registered. The caller logs one warning and keeps running: the startup
-    /// scan remains authoritative.
     pub(crate) fn new(root: &Path) -> Result<Self, MediaChangeSourceError> {
-        // `notify` reports event paths absolute, so the root everything is made
+        // important: `notify` reports event paths absolute, so the root everything is made
         // relative to must be absolute too; the caller passes the fixed
         // `media/` path relative to the working directory.
         let canonical_root = root.canonicalize().map_err(|error| {
@@ -57,8 +46,6 @@ impl NotifyMediaChangeSource {
         let mut watcher =
             notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
                 let changes = match result {
-                    // A watcher error is not an overflow: the queue did not
-                    // drop an event, the observation itself failed.
                     Err(_error) => vec![Err(MediaChangeSourceError::WatchError)],
                     Ok(event) => {
                         if event.need_rescan() {
@@ -100,7 +87,7 @@ impl NotifyMediaChangeSource {
                                         to: paths.get(1).cloned().unwrap_or_default(),
                                     })]
                                 }
-                                // `Both` is the correlated pair; `inotify` reports
+                                // important: `Both` is the correlated pair; `inotify` reports
                                 // the two halves separately, so a `From` is
                                 // remembered until its `To` arrives.
                                 EventKind::Modify(ModifyKind::Name(
@@ -126,7 +113,7 @@ impl NotifyMediaChangeSource {
                                     }
                                     Vec::new()
                                 }
-                                // A content or metadata modification is ignored:
+                                // important: A content or metadata modification is ignored:
                                 // acting on it is the deferred `changed`
                                 // decision, and no row is re-registered. Every
                                 // other kind is likewise outside the ingest's
@@ -208,12 +195,10 @@ mod tests {
     use tokio::time::timeout;
     use tracing_test::traced_test;
 
-    /// Wait up to five seconds for the next change.
     async fn next_change(source: &NotifyMediaChangeSource) -> Result<MediaChange, Box<dyn Error>> {
         Ok(timeout(Duration::from_secs(5), source.changes()).await??)
     }
 
-    /// Wait until `expected` arrives, ignoring a platform's duplicate events.
     async fn wait_for(
         source: &NotifyMediaChangeSource,
         expected: MediaChange,
@@ -264,7 +249,6 @@ mod tests {
         let path = root.join("clip.mp4");
         fs::write(&path, b"abc")?;
         let source = NotifyMediaChangeSource::new(&root)?;
-        // Drain the creation the watcher may have observed before the write.
         let _created = timeout(Duration::from_millis(300), source.changes()).await;
 
         // Act

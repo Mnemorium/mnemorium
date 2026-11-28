@@ -1,3 +1,5 @@
+//! The `Asset` use-case factory.
+
 use std::sync::Arc;
 
 use crate::application::port::{
@@ -17,31 +19,18 @@ use crate::infrastructure::outbound::sqlx::SqlxUnitOfWorkFactory;
 
 use tokio::sync::Semaphore;
 
-/// Builds the Asset use cases from the live configuration.
-///
-/// Every accessor reads the current configuration for the upload expiry, so a
-/// runtime configuration change is picked up by the next request. The chunk size
-/// is a startup-only setting (`STY-RUST-073`): it is snapshotted when the factory
-/// is built, because the router fixes its body limit from the same value at
-/// startup. The file storage adapter is stateless and rebuilt per accessor.
 pub(crate) struct RuntimeAssetUseCaseFactory {
-    /// Chunk size fixed when the factory was built, in bytes.
     chunk_size_bytes: u64,
-    /// Live application configuration.
     configuration: Arc<Configuration>,
-    /// Permit pool bounding concurrent media probes, owned by the composition root.
     probe_permits: Arc<Semaphore>,
-    /// Factory opening the unit of work wrapping the Asset use cases.
     unit_of_work_factory: Arc<SqlxUnitOfWorkFactory>,
 }
 
 impl RuntimeAssetUseCaseFactory {
-    /// Build a fresh file storage adapter for one use case.
     fn file_storage() -> Arc<FileSystemStorage> {
         Arc::new(FileSystemStorage::new())
     }
 
-    /// Create a new factory.
     #[must_use]
     pub(crate) fn new(
         configuration: Arc<Configuration>,

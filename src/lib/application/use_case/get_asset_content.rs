@@ -1,3 +1,5 @@
+//! The `GetAssetContent` use case.
+
 use crate::application::authorization::{AuthorizationError, allows, authorize};
 use std::future::Future;
 use std::pin::Pin;
@@ -16,21 +18,12 @@ use crate::domain::port::{
     VideoFilter, VideoRepository as _,
 };
 
-/// Use case implementation for reading the content of one asset.
-///
-/// The asset is authorized inside the unit of work; only a readable asset's
-/// bytes are read from storage, so a denied caller never reaches the file and
-/// cannot observe its existence through timing or size (`REQ-API-013`). Every
-/// request is decided on the spot from its session caller.
 pub(crate) struct GetAssetContent<F, S> {
-    /// Storage adapter reading the stored bytes.
     file_storage: Arc<S>,
-    /// Factory opening the unit of work wrapping the authorization.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage> GetAssetContent<F, S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, file_storage: Arc<S>) -> Self {
         Self {
@@ -60,7 +53,7 @@ where
         let file_storage = Arc::clone(&self.file_storage);
 
         Box::pin(async move {
-            // The library root is the operator's mount. An absent root makes
+            // important: The library root is the operator's mount. An absent root makes
             // every content read unavailable, so no authorization read runs
             // against a library that cannot serve bytes (`503`).
             let root_present = file_storage
@@ -141,7 +134,6 @@ where
                     value
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     return Err(error);
                 }
@@ -178,7 +170,7 @@ where
                 ));
             }
 
-            // Parse the one `Range: bytes=` value inline. A missing header, a
+            // important: Parse the one `Range: bytes=` value inline. A missing header, a
             // header naming another unit, a multi-range value and a malformed
             // value all mean "serve the whole content" (`RFC 9110`), exactly as
             // an absent range does. A parsed value keeps the two optional
@@ -221,7 +213,7 @@ where
                 }
             }
 
-            // Resolve the request against the opened handle's size: a suffix
+            // important: Resolve the request against the opened handle's size: a suffix
             // longer than the content names the whole content, a start at or
             // past the end is unsatisfiable, and empty content satisfies none.
             let selected = requested.map(|(first, last)| {
@@ -286,7 +278,6 @@ where
     }
 }
 
-/// Return the action the addressed content route decides.
 fn action_for(target: AssetTarget) -> Action {
     match target {
         AssetTarget::File(_) => Action::Download,
@@ -295,11 +286,6 @@ fn action_for(target: AssetTarget) -> Action {
     }
 }
 
-/// Resolve the original name of a file saved through the file content route.
-///
-/// A typed media row stores the name the intake assigned; a bare file, or a
-/// video that carries no name, falls back to the final segment of its stored
-/// path.
 async fn media_original_name<U>(
     unit_of_work: &mut U,
     file: &File,
@@ -342,7 +328,6 @@ where
     ))
 }
 
-/// Resolve the file behind an addressed asset, if the asset exists.
 async fn resolve_file<U>(
     unit_of_work: &mut U,
     target: AssetTarget,
@@ -1439,7 +1424,6 @@ mod tests {
     #[tokio::test]
     async fn file_content_without_download_is_forbidden() -> Result<(), Box<dyn Error>> {
         // Arrange: a public file grants the viewer bundle, which includes
-        // `View` and excludes `Download`, so the file route refuses.
         let mut users = MockUserRepository::new();
         (move |users: &mut crate::domain::port::MockUserRepository,
                caller_id: crate::domain::NumericID|
@@ -1771,7 +1755,6 @@ mod tests {
     #[tokio::test]
     async fn a_refusal_opens_no_bytes() -> Result<(), Box<dyn Error>> {
         // Arrange: the file is public, so the decision refuses `Download`, and
-        // the storage doubles assert that neither size nor range is read.
         let mut users = MockUserRepository::new();
         (move |users: &mut crate::domain::port::MockUserRepository,
                caller_id: crate::domain::NumericID|

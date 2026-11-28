@@ -1,6 +1,6 @@
-/// The password generator adapter.
+//! The random generators.
+
 mod password_generator;
-/// The secret generator adapter.
 mod secret_generator;
 
 pub(crate) use self::password_generator::RandomPasswordGenerator;

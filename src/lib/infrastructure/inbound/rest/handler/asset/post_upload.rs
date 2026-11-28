@@ -1,3 +1,5 @@
+//! The `post_upload` handler: initialize an upload session.
+
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -19,24 +21,19 @@ use crate::infrastructure::inbound::rest::{
     AllowMethods, ApiError, AppState, ErrorBody, HAL_CONTENT_TYPE, UriReference,
 };
 
-/// Payload initializing an upload session.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload initializing an upload session.")]
 #[non_exhaustive]
 pub(crate) struct PostUploadRequest {
-    /// Declared media type of the file content.
     #[schema(
         example = json!("video/mp4"),
         pattern = "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$"
     )]
     pub content_type: String,
-    /// Name of the file being uploaded.
     #[schema(min_length = 1, example = json!("clip.mp4"))]
     pub file_name: String,
-    /// Total size of the file being uploaded, in bytes.
     #[schema(minimum = 1, example = json!(1_048_576))]
     pub file_size: u64,
-    /// Integrity hash of the complete file, as a 64-character lowercase
-    /// hexadecimal SHA-256 string.
     #[schema(
         min_length = 64,
         max_length = 64,
@@ -46,24 +43,18 @@ pub(crate) struct PostUploadRequest {
     pub integrity_hash: String,
 }
 
-/// Upload session created by a successful initialization.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Upload session created by a successful initialization.")]
 #[non_exhaustive]
 struct PostUploadResponse {
-    /// Fixed size of every chunk except the last, in bytes.
     pub chunk_size: u64,
-    /// Date and time at which the upload session expires, as
-    /// `YYYY-MM-DDTHH:MM:SS`.
     #[schema(format = "date-time", example = json!("2026-01-01T12:00:00Z"))]
     pub expires_at: String,
-    /// Links to the created upload session.
     #[serde(rename = "_links")]
     pub links: UploadSessionLinks,
-    /// Unique identifier of the upload session.
     pub upload_id: NumericID,
 }
 
-/// Map the begin-upload response onto its HTTP representation.
 impl From<BeginUploadResponseData> for PostUploadResponse {
     fn from(response: BeginUploadResponseData) -> Self {
         let upload_id = response.upload_id();
@@ -76,7 +67,6 @@ impl From<BeginUploadResponseData> for PostUploadResponse {
     }
 }
 
-/// Map a begin-upload error to its API error.
 impl From<BeginUploadError> for ApiError {
     fn from(err: BeginUploadError) -> Self {
         match err {
@@ -92,11 +82,6 @@ impl From<BeginUploadError> for ApiError {
     }
 }
 
-/// Initialize an upload session.
-///
-/// Validates the declared content type, file name, size and integrity hash,
-/// creates the upload session and its staging file, and returns the session
-/// identifier, the fixed chunk size and the expiry instant.
 #[utoipa::path(
     post,
     operation_id = "post_upload",
@@ -171,6 +156,7 @@ impl From<BeginUploadError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Validates the declared content type, file name, size and integrity hash,\ncreates the upload session and its staging file, and returns the session\nidentifier, the fixed chunk size and the expiry instant.",
     summary = "Initialize an upload session"
 )]
 pub(crate) async fn post_upload(
@@ -180,8 +166,6 @@ pub(crate) async fn post_upload(
     payload: JsonObject<PostUploadRequest>,
 ) -> Result<Response, ApiError> {
     let request = payload.into_inner();
-    // The handler is where the wire form is parsed into the domain value object:
-    // a malformed digest never reaches the use case.
     let integrity_hash = IntegrityHash::<DIGEST_HEX_LENGTH>::try_new(request.integrity_hash)
         .map_err(|_| ApiError::BadRequest("the integrity hash is invalid".to_owned()))?;
     let response = state

@@ -1,3 +1,5 @@
+//! The `list_series` handler: list shows.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -13,31 +15,18 @@ use crate::infrastructure::inbound::rest::handler::{DEFAULT_LIMIT, MAX_LIMIT};
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Filters and pagination restricting the returned shows.
-///
-/// Every filter is optional; an all-`None` query returns the first page of the
-/// shows the caller may see.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct ListSeriesQuery {
-    /// Maximum number of shows to return, between 1 and 100.
     #[param(default = 20, minimum = 1, maximum = 100)]
     pub limit: Option<usize>,
-    /// Only return shows whose name matches this value.
     pub name: Option<String>,
-    /// Number of matching shows to skip before returning the page.
     #[param(default = 0, maximum = 18_446_744_073_709_551_615usize)]
     pub offset: Option<usize>,
 }
 
-/// List the shows the caller may discover.
-///
-/// The collection holds the shows the caller may `Discover`; a show is not
-/// owned and carries no visibility flag. It is paginated and filterable, and
-/// each item carries only the show's identifier, name and cover as a navigation
-/// index.
 #[utoipa::path(
     get,
     operation_id = "list_series",
@@ -79,6 +68,7 @@ pub(crate) struct ListSeriesQuery {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The collection holds the shows the caller may `Discover`; a show is not\nowned and carries no visibility flag. It is paginated and filterable, and\neach item carries only the show's identifier, name and cover as a navigation\nindex.",
     summary = "List shows"
 )]
 pub(crate) async fn get_series_list(

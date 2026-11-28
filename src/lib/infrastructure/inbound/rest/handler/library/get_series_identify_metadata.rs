@@ -1,3 +1,5 @@
+//! The `identify_video_series_metadata` handler: resolve a video provider reference into a show or episode's metadata.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -13,25 +15,15 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// The optional episode position a show reference may address.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct IdentifySeriesMetadataQuery {
-    /// Index of the episode within its season; required with `season`.
     episode: Option<String>,
-    /// Index of the season within the show; required with `episode`.
     season: Option<String>,
 }
 
-/// Resolve one provider reference into a show or episode metadata document.
-///
-/// Without a position the reference resolves to the show; with both `season` and
-/// `episode` it resolves to that episode through the show's reference. A partial
-/// or out-of-range position is rejected. A provider the system does not serve
-/// answers `404 Not Found`, and no configured provider answers an
-/// `available: false` document.
 #[utoipa::path(
     get,
     operation_id = "identify_video_series_metadata",
@@ -83,6 +75,7 @@ pub(crate) struct IdentifySeriesMetadataQuery {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Without a position the reference resolves to the show; with both `season` and\n`episode` it resolves to that episode through the show's reference. A partial\nor out-of-range position is rejected. A provider the system does not serve\nanswers `404 Not Found`, and no configured provider answers an\n`available: false` document.",
     summary = "Resolve a video provider reference into a show or episode's metadata"
 )]
 pub(crate) async fn get_series_identify_metadata(

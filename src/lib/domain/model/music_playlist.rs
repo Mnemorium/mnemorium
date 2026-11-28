@@ -1,3 +1,5 @@
+//! The `MusicPlaylist` model.
+
 use std::collections::HashMap;
 
 use chrono::NaiveDateTime;
@@ -5,47 +7,28 @@ use chrono::NaiveDateTime;
 use crate::domain::NumericID;
 use crate::domain::model::{MusicRecording, TrackIndex};
 
-/// Error returned when initialising or updating a `MusicPlaylist`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum MusicPlaylistError {
-    /// The requested order is not a complete permutation of the playlist's
-    /// current track indices.
     #[error("the requested order is not a valid permutation of the playlist tracks")]
     InvalidOrder,
-    /// The recording is already present in the playlist.
     #[error("the recording is already present in the playlist")]
     RecordingAlreadyPresent,
 }
 
-/// A music playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MusicPlaylist {
-    /// Identifier of the image holding the playlist's artwork, when set.
     cover_image_id: Option<NumericID>,
-    /// Date and time of the creation of the playlist.
     created_at: NaiveDateTime,
-    /// Unique identifier of the playlist.
     id: NumericID,
-    /// Whether the playlist is visible to every user.
     is_public: bool,
-    /// Date and time of the last modification of the playlist.
     last_modified_at: NaiveDateTime,
-    /// Name of the playlist.
     name: String,
-    /// Tracks of the playlist, in order.
     tracks: Vec<MusicRecording>,
-    /// Identifier of the user owning the playlist.
     user_id: NumericID,
 }
 
 impl MusicPlaylist {
-    /// Append `recording` to the playlist's track sequence.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicPlaylistError::RecordingAlreadyPresent`] when the playlist
-    /// already sequences the recording.
     pub(crate) fn add_track(
         &mut self,
         recording: MusicRecording,
@@ -55,12 +38,6 @@ impl MusicPlaylist {
         Ok(())
     }
 
-    /// Apply a validated `order` to the playlist's track sequence.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicPlaylistError::InvalidOrder`] when `order` names a
-    /// recording the playlist does not hold.
     pub(crate) fn apply_order(
         &mut self,
         order: &[(u32, NumericID)],
@@ -92,24 +69,16 @@ impl MusicPlaylist {
         Ok(())
     }
 
-    /// Return the identifier of the image holding the playlist's artwork, if any.
     #[must_use]
     pub(crate) fn cover_image_id(&self) -> Option<NumericID> {
         self.cover_image_id
     }
 
-    /// Return the date and time of the creation of the playlist.
     #[must_use]
     pub(crate) fn created_at(&self) -> NaiveDateTime {
         self.created_at
     }
 
-    /// Reject `recording_id` when the playlist already sequences that recording.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicPlaylistError::RecordingAlreadyPresent`] when one of the
-    /// playlist's tracks references `recording_id`.
     pub(crate) fn ensure_recording_absent(
         &self,
         recording_id: NumericID,
@@ -120,34 +89,26 @@ impl MusicPlaylist {
         Ok(())
     }
 
-    /// Return the unique identifier.
     #[must_use]
     pub(crate) fn id(&self) -> NumericID {
         self.id
     }
 
-    /// Return whether the playlist is visible to every user.
     #[must_use]
     pub(crate) fn is_public(&self) -> bool {
         self.is_public
     }
 
-    /// Return the date and time of the last modification of the playlist.
     #[must_use]
     pub(crate) fn last_modified_at(&self) -> NaiveDateTime {
         self.last_modified_at
     }
 
-    /// Return the name.
     #[must_use]
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    /// Initialise a new `MusicPlaylist`.
-    ///
-    /// The caller validates the name with the domain name policy before
-    /// invoking this constructor (`ARCH-005`).
     #[must_use]
     pub(crate) fn new(
         id: NumericID,
@@ -171,9 +132,6 @@ impl MusicPlaylist {
         }
     }
 
-    /// Remove the placement at `track_index`.
-    ///
-    /// Returns `true` when a placement matched the index and was removed.
     pub(crate) fn remove_track(&mut self, track_index: u32) -> bool {
         let before = self.tracks.len();
         self.tracks
@@ -181,51 +139,32 @@ impl MusicPlaylist {
         self.tracks.len() != before
     }
 
-    /// Replace the playlist's artwork, or clear it.
     pub(crate) fn set_cover_image_id(&mut self, cover_image_id: Option<NumericID>) {
         self.cover_image_id = cover_image_id;
     }
 
-    /// Update whether the playlist is visible to every user.
     pub(crate) fn set_is_public(&mut self, is_public: bool) {
         self.is_public = is_public;
     }
 
-    /// Update the name of the playlist.
-    ///
-    /// The caller validates the name with the domain name policy before
-    /// invoking this method (`ARCH-005`).
     pub(crate) fn set_name(&mut self, name: String) {
         self.name = name;
     }
 
-    /// Record a modification of the playlist at `last_modified_at`.
     pub(crate) fn touch(&mut self, last_modified_at: NaiveDateTime) {
         self.last_modified_at = last_modified_at;
     }
 
-    /// Return the tracks, in order.
     #[must_use]
     pub(crate) fn tracks(&self) -> &[MusicRecording] {
         &self.tracks
     }
 
-    /// Return the identifier of the user owning the playlist.
     #[must_use]
     pub(crate) fn user_id(&self) -> NumericID {
         self.user_id
     }
 
-    /// Validate that `order` is a complete permutation of the playlist's
-    /// current track indices, and return the new `0..n-1` placement sequence.
-    ///
-    /// The returned pairs name the new index and the recording that moves to
-    /// it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicPlaylistError::InvalidOrder`] when `order` omits a current
-    /// index, repeats an index, or names an index the playlist does not hold.
     pub(crate) fn validate_order(
         &self,
         order: &[u32],

@@ -1,34 +1,29 @@
+//! The `PatchCredential` use-case port.
+
 use std::future::Future;
 use std::pin::Pin;
 
 use crate::domain::NumericID;
 
-/// Command to change the password behind a credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct PatchCredentialCommand {
-    /// Identifier of the authenticated caller requesting the change.
     caller_id: NumericID,
-    /// Identifier of the credential whose password is changed.
     credential_id: NumericID,
-    /// New password to store behind the credential.
     password: String,
 }
 
 impl PatchCredentialCommand {
-    /// Return the identifier of the authenticated caller.
     #[must_use]
     pub(crate) fn caller_id(&self) -> NumericID {
         self.caller_id
     }
 
-    /// Return the identifier of the credential whose password is changed.
     #[must_use]
     pub(crate) fn credential_id(&self) -> NumericID {
         self.credential_id
     }
 
-    /// Create a new change-password command.
     #[must_use]
     pub(crate) fn new(caller_id: NumericID, credential_id: NumericID, password: String) -> Self {
         Self {
@@ -38,38 +33,29 @@ impl PatchCredentialCommand {
         }
     }
 
-    /// Return the new password.
     #[must_use]
     pub(crate) fn password(&self) -> &str {
         &self.password
     }
 }
 
-/// Error returned when changing the password behind a credential.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum PatchCredentialError {
-    /// The caller is not the Root Admin.
     #[error("only the Root Admin may change a credential password")]
     Forbidden,
-    /// The password does not satisfy the password policy.
     #[error("password does not satisfy the password policy")]
     InvalidPassword,
-    /// The authenticated caller does not exist anymore.
     #[error("the authenticated user does not exist")]
     NoSuchCaller,
-    /// An unexpected or unmapped error occurred.
     #[error("an unknown error occurred: {0}")]
     Unknown(#[source] anyhow::Error),
-    /// No credential exists with the provided identifier.
     #[error("no credential matches the provided identifier")]
     UnknownCredential,
 }
 
-/// Use case for changing the password behind a credential.
 #[cfg_attr(test, mockall::automock)]
 pub(crate) trait PatchCredentialUseCase: Send + Sync {
-    /// Change the password behind a credential.
     fn execute<'future>(
         &'future self,
         command: PatchCredentialCommand,

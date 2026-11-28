@@ -1,185 +1,98 @@
+//! The application ports: each use case's command, response, error and factory types.
+
 #![allow(
     clippy::struct_field_names,
     reason = "a port item names its fields after the identifiers the API and SQL sections mandate, and mockall names a mock's fields after the trait methods"
 )]
 
-/// The add gallery item use-case port.
 mod add_gallery_item;
-/// The apply movie metadata use-case port.
 mod apply_movie;
-/// The apply music album use-case port.
 mod apply_music_album;
-/// The apply series metadata use-case port.
 mod apply_series;
-/// The apply series episode metadata use-case port.
 mod apply_series_episode;
-/// The asset use-case factory port.
 mod asset_use_case_factory;
-/// The begin upload use-case port.
 mod begin_upload;
-/// The cancel upload use-case port.
 mod cancel_upload;
-/// The complete upload use-case port.
 mod complete_upload;
-/// The create gallery use-case port.
 mod create_gallery;
-/// The create movie use-case port.
 mod create_movie;
-/// The create music album use-case port.
 mod create_music_album;
-/// The create music group use-case port.
 mod create_music_group;
-/// The create playlist use-case port.
 mod create_playlist;
-/// The create series use-case port.
 mod create_series;
-/// The delete gallery use-case port.
 mod delete_gallery;
-/// The delete gallery item use-case port.
 mod delete_gallery_item;
-/// The delete playlist use-case port.
 mod delete_playlist;
-/// The delete user use-case port.
 mod delete_user;
-/// The ensure storage directories use-case port.
 mod ensure_storage_directories;
-/// The get album use-case port.
 mod get_album;
-/// The get album medium use-case port.
 mod get_album_medium;
-/// The get album track use-case port.
 mod get_album_track;
-/// The get asset content use-case port.
 mod get_asset_content;
-/// The get audio use-case port.
 mod get_audio;
-/// The get current user use-case port.
 mod get_current_user;
-/// The get file use-case port.
 mod get_file;
-/// The get gallery use-case port.
 mod get_gallery;
-/// The get gallery item use-case port.
 mod get_gallery_item;
-/// The get image use-case port.
 mod get_image;
-/// The get movie use-case port.
 mod get_movie;
-/// The get music group use-case port.
 mod get_music_group;
-/// The get permission summary use-case port.
 mod get_permission_summary;
-/// The get playlist use-case port.
 mod get_playlist;
-/// The get playlist track use-case port.
 mod get_playlist_track;
-/// The get resource permission use-case port.
 mod get_resource_permission;
-/// The get series use-case port.
 mod get_series;
-/// The get series episode use-case port.
 mod get_series_episode;
-/// The get series season use-case port.
 mod get_series_season;
-/// The get upload use-case port.
 mod get_upload;
-/// The get user use-case port.
 mod get_user;
-/// The get video use-case port.
 mod get_video;
-/// The identify music use-case port.
 mod identify_music;
-/// The identify video use-case port.
 mod identify_video;
-/// The identity use-case factory port.
 mod identity_use_case_factory;
-/// The ingest media use-case port.
 mod ingest_media;
-/// The initialize root admin use-case port.
 mod initialize_root_admin;
-/// The library use-case factory port.
 mod library_use_case_factory;
-/// The list album tracks use-case port.
 mod list_album_tracks;
-/// The list albums use-case port.
 mod list_albums;
-/// The list files use-case port.
 mod list_files;
-/// The list galleries use-case port.
 mod list_galleries;
-/// The list movies use-case port.
 mod list_movies;
-/// The list music groups use-case port.
 mod list_music_groups;
-/// The list playlists use-case port.
 mod list_playlists;
-/// The list series use-case port.
 mod list_series;
-/// The list series episodes use-case port.
 mod list_series_episodes;
-/// The list users use-case port.
 mod list_users;
-/// The load configuration use-case port.
 mod load_configuration;
-/// The load state use-case port.
 mod load_state;
-/// The login user use-case port.
 mod login_user;
-/// The media change source use-case port.
 mod media_change_source;
-/// The patch album track use-case port.
 mod patch_album_track;
-/// The patch credential use-case port.
 mod patch_credential;
-/// The put album medium use-case port.
 mod put_album_medium;
-/// The put album track use-case port.
 mod put_album_track;
-/// The put resource permission use-case port.
 mod put_resource_permission;
-/// The put series episode use-case port.
 mod put_series_episode;
-/// The put series season use-case port.
 mod put_series_season;
-/// The reap uploads use-case port.
 mod reap_uploads;
-/// The regenerate token use-case port.
 mod regenerate_token;
-/// The register user use-case port.
 mod register_user;
-/// The remove playlist track use-case port.
 mod remove_playlist_track;
-/// The reorder playlist tracks use-case port.
 mod reorder_playlist_tracks;
-/// The resolve music metadata use-case port.
 mod resolve_music_metadata;
-/// The resolve video metadata use-case port.
 mod resolve_video_metadata;
-/// The revoke share use-case port.
 mod revoke_share;
-/// The Root Admin setup use-case port.
 mod setup_root_admin;
-/// The share resource use-case port.
 mod share_resource;
-/// The update movie use-case port.
 mod update_movie;
-/// The update music album use-case port.
 mod update_music_album;
-/// The update music group use-case port.
 mod update_music_group;
-/// The update playlist use-case port.
 mod update_playlist;
-/// The update series use-case port.
 mod update_series;
-/// The update series episode use-case port.
 mod update_series_episode;
-/// The update series season use-case port.
 mod update_series_season;
-/// The update user use-case port.
 mod update_user;
-/// The user use-case factory port.
 mod user_use_case_factory;
-/// The write upload chunk use-case port.
 mod write_upload_chunk;
 
 pub(crate) use self::add_gallery_item::{

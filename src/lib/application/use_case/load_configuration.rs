@@ -1,3 +1,5 @@
+//! The `LoadConfiguration` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -17,21 +19,12 @@ use crate::domain::port::{
     ConfigurationSource, ConfigurationSourceError, EnvironmentConfiguration,
 };
 
-/// Use case implementation for loading the configuration.
-///
-/// The use case owns the precedence: the built-in defaults are the base, the
-/// file layer is merged over them, and the environment layer is merged over the
-/// result. Each adapter only loads the settings its layer names; the merge
-/// itself lives here.
 pub(crate) struct LoadConfiguration<C, E> {
-    /// Source loading the configuration file layer.
     configuration_source: Arc<C>,
-    /// Source loading the environment layer.
     environment_configuration: Arc<E>,
 }
 
 impl<C: ConfigurationSource, E: EnvironmentConfiguration> LoadConfiguration<C, E> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(configuration_source: Arc<C>, environment_configuration: Arc<E>) -> Self {
         Self {
@@ -77,7 +70,6 @@ impl<C: ConfigurationSource, E: EnvironmentConfiguration> LoadConfigurationUseCa
     }
 }
 
-/// Map a loader failure onto the use-case error.
 fn map_source_error(error: ConfigurationSourceError) -> LoadConfigurationError {
     match error {
         ConfigurationSourceError::InvalidConfiguration(source) => {
@@ -90,17 +82,6 @@ fn map_source_error(error: ConfigurationSourceError) -> LoadConfigurationError {
     }
 }
 
-/// Merge one layer over `base` and re-validate every touched section.
-///
-/// A setting the layer omits keeps the value `base` already holds; a setting it
-/// names — even with the value `base` holds — is applied, and its setting path
-/// is reported. The returned list is sorted and de-duplicated, and carries no
-/// value (`OBS-004`).
-///
-/// # Errors
-///
-/// Returns [`LoadConfigurationError::InvalidConfiguration`] naming the setting
-/// when a present value fails the domain validation.
 fn merge(
     partial: PartialConfiguration,
     base: &Configuration,
@@ -305,7 +286,7 @@ fn merge(
 
     let resolved = Configuration::new(persistence, security, logging, asset, library);
 
-    // The seed section is test-only: a shipped build has no such key, so the
+    // important: The seed section is test-only: a shipped build has no such key, so the
     // feature gates both the merge and the field it fills. An absent profile
     // resolves to `None`, which means the boot applies no fixture at all.
     #[cfg(feature = "test-seed")]
@@ -325,16 +306,10 @@ fn merge(
     applied.dedup();
     Ok((configuration, applied))
 }
-/// Build the rejection of `setting` from the domain failure `source`.
 fn invalid(setting: &'static str, source: impl Into<anyhow::Error>) -> LoadConfigurationError {
     LoadConfigurationError::InvalidConfiguration(source.into().context(setting))
 }
 
-/// Resolve one setting: the layer's value when present, `base` otherwise.
-///
-/// The setting path is recorded only when the layer named it, so the applied
-/// list reports the settings that were effective, not the ones that merely
-/// repeated `base`.
 fn resolve<T>(
     layer: Option<T>,
     base: impl FnOnce() -> T,
@@ -367,7 +342,6 @@ mod tests {
 
     type UseCase = LoadConfiguration<MockConfigurationSource, MockEnvironmentConfiguration>;
 
-    /// A use case composed of the given layers.
     fn use_case(
         file: MockConfigurationSource,
         environment: MockEnvironmentConfiguration,
@@ -375,7 +349,6 @@ mod tests {
         LoadConfiguration::new(Arc::new(file), Arc::new(environment))
     }
 
-    /// A partial naming only the logging level.
     fn logging_level(level: &str) -> PartialConfiguration {
         PartialConfiguration {
             logging: PartialLogging {
@@ -386,7 +359,6 @@ mod tests {
         }
     }
 
-    /// A partial naming only the upload setting `apply` sets.
     fn upload_settings(apply: impl FnOnce(&mut PartialAssetUpload)) -> PartialConfiguration {
         let mut upload = PartialAssetUpload::default();
         apply(&mut upload);
@@ -399,7 +371,6 @@ mod tests {
         }
     }
 
-    /// A partial naming only the rate-limit setting `apply` sets.
     fn rate_limit_settings(apply: impl FnOnce(&mut PartialRateLimit)) -> PartialConfiguration {
         let mut rate_limit = PartialRateLimit::default();
         apply(&mut rate_limit);
@@ -412,7 +383,6 @@ mod tests {
         }
     }
 
-    /// One provider entry the file layer names.
     fn provider(name: &str, index: u32, api_key: &str) -> PartialVideoProvider {
         PartialVideoProvider {
             api_key: Some(api_key.to_owned()),
@@ -421,7 +391,6 @@ mod tests {
         }
     }
 
-    /// A partial naming only the video metadata provider list.
     fn video_providers(entries: Vec<PartialVideoProvider>) -> PartialConfiguration {
         PartialConfiguration {
             library: PartialLibrary {
@@ -437,7 +406,6 @@ mod tests {
         }
     }
 
-    /// One music provider entry the file layer names.
     fn music_provider(name: &str, index: u32) -> PartialMusicProvider {
         PartialMusicProvider {
             index: Some(index),
@@ -445,7 +413,6 @@ mod tests {
         }
     }
 
-    /// A partial naming only the music metadata provider list.
     fn music_providers(entries: Vec<PartialMusicProvider>) -> PartialConfiguration {
         PartialConfiguration {
             library: PartialLibrary {
@@ -461,13 +428,11 @@ mod tests {
         }
     }
 
-    /// A seed section deserialized from its configuration shape, as a layer does.
     #[cfg(feature = "test-seed")]
     fn seed_section(profile: &str) -> Result<PartialSeed, serde_json::Error> {
         serde_json::from_str(&format!(r#"{{"profile":"{profile}"}}"#))
     }
 
-    /// A partial naming only the seed profile.
     #[cfg(feature = "test-seed")]
     fn seed_profile(profile: &str) -> Result<PartialConfiguration, serde_json::Error> {
         Ok(PartialConfiguration {
@@ -599,7 +564,6 @@ mod tests {
     async fn load_configuration_value_equal_to_the_default_is_still_applied()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the file raises the level, the environment brings it back to
-        // the built-in default.
         let use_case = use_case(
             (move |partial: PartialConfiguration, file_created: bool| -> MockConfigurationSource {
                 let mut source = MockConfigurationSource::new();
@@ -696,7 +660,6 @@ mod tests {
     #[tokio::test]
     async fn load_configuration_invalid_value_names_the_setting() -> Result<(), Box<dyn Error>> {
         // Arrange: the level is present but empty, which the domain rejects
-        // before the environment layer is consulted.
         let mut environment = MockEnvironmentConfiguration::new();
         environment.expect_load().times(0);
         let use_case = use_case(
@@ -829,7 +792,6 @@ mod tests {
     #[tokio::test]
     async fn load_configuration_file_runs_before_the_environment() -> Result<(), Box<dyn Error>> {
         // Arrange: both layers name a different setting, so the resolved value
-        // proves each one is applied over the other in order.
         let file = PartialConfiguration {
             logging: PartialLogging {
                 max_files: Some(3),
@@ -972,7 +934,7 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
+            // important: Every rejection fixture carries a `sentinel` key, so a leak is
             // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
@@ -1032,8 +994,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1092,8 +1052,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1152,8 +1110,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1212,8 +1168,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1275,8 +1229,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1398,8 +1350,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1458,8 +1408,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1518,8 +1466,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1580,8 +1526,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1642,8 +1586,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1702,8 +1644,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1762,8 +1702,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1822,8 +1760,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -1929,8 +1865,6 @@ mod tests {
             "the file layer's applied paths are not reported, only the environment's"
         );
 
-        // The key never leaves the process: neither the redacting `Debug` nor
-        // the serialized entry carries it.
         let provider = VideoProvider::try_new("tmdb", 1, "SENTINEL_KEY".to_owned())?;
         let debug = format!("{provider:?}");
         assert!(
@@ -2044,8 +1978,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2109,8 +2041,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2174,8 +2104,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2236,8 +2164,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2302,8 +2228,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2419,8 +2343,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2481,8 +2403,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2543,8 +2463,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2608,8 +2526,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2670,8 +2586,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -2817,8 +2731,6 @@ mod tests {
                 message.contains(setting),
                 "the rejection must name {setting}, got: {message:?}"
             );
-            // Every rejection fixture carries a `sentinel` key, so a leak is
-            // detectable in both the message and the debug chain (`OBS-004`).
             let debug = error
                 .map(|failure| format!("{failure:?}"))
                 .unwrap_or_default();
@@ -3017,8 +2929,6 @@ mod tests {
     #[tokio::test]
     async fn load_configuration_unknown_seed_profile_names_the_setting() {
         // Arrange: the layer names a profile this build does not carry. The
-        // domain parser is covered here because domain models keep no test
-        // module of their own (`TEST-019`).
         let parsed = serde_json::from_str::<PartialSeed>(r#"{"profile":"nightly"}"#);
 
         // Act

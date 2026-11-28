@@ -1,3 +1,5 @@
+//! The `post_upload_complete` handler: complete an upload session.
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
@@ -17,23 +19,18 @@ use crate::infrastructure::inbound::rest::{
     AllowMethods, ApiError, AppState, ErrorBody, HAL_CONTENT_TYPE, Link,
 };
 
-/// HAL links exposed by a completed upload.
-///
-/// The `self` link addresses the upload session and `file` the file the
-/// completion finalized, so a client follows `upload -> file -> image` without
-/// holding a raw identifier.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a completed upload.\n\nThe `self` link addresses the upload session and `file` the file the\ncompletion finalized, so a client follows `upload -> file -> image` without\nholding a raw identifier."
+)]
 #[non_exhaustive]
 struct UploadCompleteLinks {
-    /// Link to the file finalized by the completion.
     pub file: Link,
-    /// Link to the completed upload session.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl UploadCompleteLinks {
-    /// Build the links of the upload session identified by `upload_id`.
     #[must_use]
     pub(crate) fn for_upload(upload_id: NumericID, file_id: NumericID) -> Self {
         Self {
@@ -43,19 +40,16 @@ impl UploadCompleteLinks {
     }
 }
 
-/// File finalized by a successful completion.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "File finalized by a successful completion.")]
 #[non_exhaustive]
 struct PostUploadCompleteResponse {
-    /// Whether the upload session has been finished.
     pub is_finished: bool,
-    /// Links to the completed upload session and the finalized file.
     #[serde(rename = "_links")]
     pub links: UploadCompleteLinks,
 }
 
 impl PostUploadCompleteResponse {
-    /// Map the completed upload onto its HTTP representation.
     #[must_use]
     pub(crate) fn new(upload_id: NumericID, response: &CompleteUploadResponseData) -> Self {
         Self {
@@ -65,7 +59,6 @@ impl PostUploadCompleteResponse {
     }
 }
 
-/// Map a complete-upload error to its API error.
 impl From<CompleteUploadError> for ApiError {
     fn from(err: CompleteUploadError) -> Self {
         match err {
@@ -82,16 +75,6 @@ impl From<CompleteUploadError> for ApiError {
     }
 }
 
-/// Complete an upload session.
-///
-/// The upload identifier is carried by the path; there is no request body. The
-/// staged content's integrity hash is recomputed and verified against the hash
-/// declared when the upload was initialized. When the caller already owns a
-/// file with that hash, no second copy is stored: the existing file's
-/// identifier is returned and the upload session is left unfinished. Otherwise
-/// the staged file is promoted, its record registered, and the upload marked
-/// finished. Completion is idempotent: completing an already finished upload
-/// returns the caller's file for the same digest.
 #[utoipa::path(
     post,
     operation_id = "post_upload_complete",
@@ -168,6 +151,7 @@ impl From<CompleteUploadError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The upload identifier is carried by the path; there is no request body. The\nstaged content's integrity hash is recomputed and verified against the hash\ndeclared when the upload was initialized. When the caller already owns a\nfile with that hash, no second copy is stored: the existing file's\nidentifier is returned and the upload session is left unfinished. Otherwise\nthe staged file is promoted, its record registered, and the upload marked\nfinished. Completion is idempotent: completing an already finished upload\nreturns the caller's file for the same digest.",
     summary = "Complete an upload session"
 )]
 pub(crate) async fn post_upload_complete(

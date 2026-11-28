@@ -1,3 +1,5 @@
+//! The `ListFiles` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -14,14 +16,11 @@ use crate::domain::port::{
     VideoRepository as _,
 };
 
-/// Use case implementation for listing the stored files the caller may discover.
 pub(crate) struct ListFiles<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListFiles<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -69,7 +68,7 @@ where
                     })
                     .await
                     .map_err(|error| ListFilesError::Unknown(error.into()))?;
-                // One batched read decides the whole collection: the caller may
+                // important: One batched read decides the whole collection: the caller may
                 // discover a file only when its `FILE` resource grants it, so a
                 // file without a resource is filtered out like a denied one.
                 let addresses: Vec<ResourceRef> = files
@@ -100,8 +99,6 @@ where
                     .take(command.limit().unwrap_or(usize::MAX))
                     .collect();
 
-                // The item is the single-file representation, so it carries the
-                // typed medium the file backs exactly as `get_file` reports it.
                 let mut items = Vec::with_capacity(page.len());
                 for file in page {
                     let image = unit_of_work
@@ -163,7 +160,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -191,7 +187,6 @@ mod tests {
 
     type UseCase = ListFiles<TestFactory>;
 
-    /// Build a stored file owned by `owner_id`.
     fn file(id: NumericID, owner_id: NumericID) -> Result<File, Box<dyn Error>> {
         Ok(File::try_new(
             id,
@@ -207,7 +202,6 @@ mod tests {
         )?)
     }
 
-    /// Build a typed image backing `file_id`.
     fn image(id: NumericID, file_id: NumericID) -> Result<Image, Box<dyn Error>> {
         Ok(Image::try_new(
             id,
@@ -221,12 +215,10 @@ mod tests {
         )?)
     }
 
-    /// Build the authenticated caller.
     fn caller(id: NumericID, role: Role) -> Result<User, Box<dyn Error>> {
         Ok(User::try_new(id, "caller".to_owned(), None, id, role)?)
     }
 
-    /// Build the fixture around the mocked repositories.
     fn harness(
         users: MockUserRepository,
         files: MockFileRepository,
@@ -246,7 +238,6 @@ mod tests {
         })
     }
 
-    /// Build a `FILE` resource access the caller may discover.
     fn discoverable_file(caller_id: NumericID, file_id: NumericID) -> ResourceAccess {
         let resource = Resource::from_stored(
             1,
@@ -442,7 +433,6 @@ mod tests {
     #[tokio::test]
     async fn list_files_drops_a_file_the_caller_may_not_discover() -> Result<(), Box<dyn Error>> {
         // Arrange: only the second file carries a resource the caller may
-        // discover, so the first is filtered out of both the page and the total.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: NumericID|
@@ -513,7 +503,6 @@ mod tests {
             .await?;
 
         // Assert: the concealed file is absent from the page and the total, and
-        // the listing is not a denial.
         assert_eq!(response.total(), 1);
         assert_eq!(response.files().first().map(GetFileResponse::id), Some(2));
         Ok(())

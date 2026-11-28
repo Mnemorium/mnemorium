@@ -1,3 +1,5 @@
+//! The `post_login` handler: authenticate a user.
+
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 use axum::extract::{Query, State};
@@ -12,21 +14,17 @@ use crate::domain::port::IssuedToken;
 use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuery};
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLinks, hal_json};
 
-/// Payload to authenticate a user.
 #[derive(Deserialize, ToSchema)]
+#[schema(description = "Payload to authenticate a user.")]
 #[non_exhaustive]
 pub(crate) struct LoginRequest {
-    /// Username or email address of the user to authenticate.
     #[schema(write_only)]
     pub identifier: String,
-    /// Password used to authenticate.
     #[schema(write_only)]
     pub password: String,
 }
 
 impl Debug for LoginRequest {
-    /// Redact the plaintext password (`OBS-004`): it never reaches a log sink,
-    /// while the submitted username stays readable for correlation.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("LoginRequest")
             .field("password", &"**")
@@ -35,24 +33,18 @@ impl Debug for LoginRequest {
     }
 }
 
-/// Token issued by a successful authentication or regeneration.
 #[derive(Serialize, ToSchema)]
+#[schema(description = "Token issued by a successful authentication or regeneration.")]
 #[non_exhaustive]
 pub(crate) struct LoginResponse {
-    /// Token to present in the `Authorization` header of subsequent requests.
     pub access_token: String,
-    /// Lifetime of the token, in seconds.
     pub expires_in: u64,
-    /// Links to the login operation.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// Token type, always `bearer`.
     pub token_type: String,
 }
 
 impl Debug for LoginResponse {
-    /// Redact the issued access token (`OBS-004`): it never reaches a log sink,
-    /// while the token metadata stays readable.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("LoginResponse")
             .field("access_token", &"**")
@@ -62,7 +54,6 @@ impl Debug for LoginResponse {
     }
 }
 
-/// Map the issued token onto its HTTP representation.
 impl From<IssuedToken> for LoginResponse {
     fn from(response: IssuedToken) -> Self {
         Self {
@@ -74,7 +65,6 @@ impl From<IssuedToken> for LoginResponse {
     }
 }
 
-/// Map a login-user error to its API error.
 impl From<LoginUserError> for ApiError {
     fn from(err: LoginUserError) -> Self {
         match err {
@@ -90,11 +80,6 @@ impl From<LoginUserError> for ApiError {
     }
 }
 
-/// Authenticate a user and issue a token.
-///
-/// The caller presents a username or an email address, and a password. On success the endpoint
-/// returns an access token to present in the `Authorization` header of
-/// subsequent requests, together with the number of seconds it stays valid.
 #[utoipa::path(
     post,
     operation_id = "post_login",
@@ -155,6 +140,7 @@ impl From<LoginUserError> for ApiError {
         ),
     ),
     security(()),
+    description = "The caller presents a username or an email address, and a password. On success the endpoint\nreturns an access token to present in the `Authorization` header of\nsubsequent requests, together with the number of seconds it stays valid.",
     summary = "Authenticate a user"
 )]
 pub(crate) async fn post_login(

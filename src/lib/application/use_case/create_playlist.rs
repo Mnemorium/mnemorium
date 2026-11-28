@@ -1,3 +1,5 @@
+//! The `CreatePlaylist` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -21,14 +23,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// Use case implementation for creating a playlist.
 pub(crate) struct CreatePlaylist<F> {
-    /// Factory opening the unit of work wrapping the creation.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> CreatePlaylist<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -165,14 +164,10 @@ where
                     .create(playlist)
                     .await
                     .map_err(|error| match error {
-                        // A concurrent insert won the race for the per-owner
-                        // unique name (`STY-RUST-014`).
                         RepositoryError::AlreadyExist => CreatePlaylistError::NameAlreadyExists,
                         RepositoryError::Conflict | RepositoryError::DataIntegrityViolation => {
                             CreatePlaylistError::InvalidCover
                         }
-                        // Every other variant maps to `Unknown`; naming them
-                        // keeps a new port variant a compile error here.
                         RepositoryError::ConcurrencyConflict
                         | RepositoryError::OperationFailed
                         | RepositoryError::Timeout
@@ -209,7 +204,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }

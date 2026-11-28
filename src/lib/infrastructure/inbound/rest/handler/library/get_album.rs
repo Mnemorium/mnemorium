@@ -1,3 +1,5 @@
+//! The `get_album` handler: fetch a music album.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,11 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{AlbumResponse, pars
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one music album by its identifier.
-///
-/// Any authenticated caller may read an album; the album is not owned and
-/// carries no visibility flag. The representation carries the album's mediums
-/// so a client can navigate to each medium and its track collection.
 #[utoipa::path(
     get,
     operation_id = "get_album",
@@ -56,6 +53,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may read an album; the album is not owned and\ncarries no visibility flag. The representation carries the album's mediums\nso a client can navigate to each medium and its track collection.",
     summary = "Fetch a music album"
 )]
 pub(crate) async fn get_album(

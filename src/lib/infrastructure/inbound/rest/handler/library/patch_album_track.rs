@@ -1,3 +1,5 @@
+//! The `patch_album_track` handler: edit the shared recording behind a track.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -13,27 +15,20 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Payload to edit the shared recording behind a track address.
-///
-/// An absent field keeps its value; a `null` clears an optional value.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to edit the shared recording behind a track address.\n\nAn absent field keeps its value; a `null` clears an optional value."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchAlbumTrackRequest {
-    /// ISRC code of the recording; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<String>, nullable = true, min_length = 12, max_length = 12)]
     pub isrc_code: FieldUpdate<String>,
-    /// Name of the recording; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<String>, nullable = true, min_length = 1)]
     pub name: FieldUpdate<String>,
 }
 
-/// Edit the shared recording behind a track address.
-///
-/// Editing a track's metadata requires `View` and then `EditMetadata` on the
-/// album. The recording is shared, so the change is visible in every playlist
-/// that references it.
 #[utoipa::path(
     patch,
     operation_id = "patch_album_track",
@@ -110,6 +105,7 @@ pub(crate) struct PatchAlbumTrackRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Editing a track's metadata requires `View` and then `EditMetadata` on the\nalbum. The recording is shared, so the change is visible in every playlist\nthat references it.",
     summary = "Edit the shared recording behind a track"
 )]
 pub(crate) async fn patch_album_track(

@@ -1,3 +1,5 @@
+//! The `patch_music_group` handler: update a music group.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -13,20 +15,15 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Payload to update a music group.
-///
-/// Every field is optional: an omitted field keeps its stored value and a
-/// `null` cover clears it.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to update a music group.\n\nEvery field is optional: an omitted field keeps its stored value and a\n`null` cover clears it."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchMusicGroupRequest {
-    /// Replacement identifier of the image holding the group's artwork; `null`
-    /// clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<NumericID>, nullable = true, example = 1)]
     pub cover_image_id: FieldUpdate<NumericID>,
-    /// New stage name of the group; must not begin or end with whitespace. The
-    /// submitted value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
@@ -35,12 +32,6 @@ pub(crate) struct PatchMusicGroupRequest {
     pub name: Option<String>,
 }
 
-/// Update a music group.
-///
-/// Updating a group requires `View` and then `EditMetadata` on it. The name
-/// must not begin or end with whitespace and must be unique; the cover must be a
-/// viewable `LIBRARY` image. The seeded
-/// default group is protected and refuses every update with `409 Conflict`.
 #[utoipa::path(
     patch,
     operation_id = "patch_music_group",
@@ -115,6 +106,7 @@ pub(crate) struct PatchMusicGroupRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Updating a group requires `View` and then `EditMetadata` on it. The name\nmust not begin or end with whitespace and must be unique; the cover must be a\nviewable `LIBRARY` image. The seeded\ndefault group is protected and refuses every update with `409 Conflict`.",
     summary = "Update a music group"
 )]
 pub(crate) async fn patch_music_group(

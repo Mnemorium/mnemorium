@@ -1,3 +1,5 @@
+//! The `get_audio` handler: fetch a typed audio.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
@@ -17,50 +19,37 @@ use crate::infrastructure::inbound::rest::{
     ApiError, AppState, CacheControlHeader, ErrorBody, Link, hal_json,
 };
 
-/// HAL links exposed by a typed-audio representation.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(description = "HAL links exposed by a typed-audio representation.")]
 #[non_exhaustive]
 struct AssetAudioLinks {
-    /// Link to the audio's playable content.
     pub content: Link,
-    /// Link to the stored file backing the audio.
     pub file: Link,
-    /// Link to the audio resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
-/// Representation of a typed audio.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Representation of a typed audio.")]
 #[non_exhaustive]
 struct AssetAudioResponse {
-    /// Bit depth, absent when the content does not report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bit_depth: Option<i64>,
-    /// Block size, absent when the content does not report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_size: Option<i64>,
-    /// Codec of the audio.
     pub codec: String,
-    /// Duration, in milliseconds, absent when the content does not report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<f64>,
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Unique identifier of the audio.
     pub id: NumericID,
-    /// Links to the audio, its backing file and its content.
     #[serde(rename = "_links")]
     pub links: AssetAudioLinks,
-    /// Name of the audio.
     pub name: String,
-    /// Sample rate, in hertz, absent when the content does not report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sample_rate_hz: Option<f64>,
 }
 
 impl AssetAudioResponse {
-    /// Map a fetched audio onto its HTTP representation.
     #[must_use]
     fn from_response(response: &GetAudioResponseData) -> Self {
         Self {
@@ -81,7 +70,6 @@ impl AssetAudioResponse {
     }
 }
 
-/// Map a fetch-audio error to its API error.
 impl From<GetAudioError> for ApiError {
     fn from(err: GetAudioError) -> Self {
         match err {
@@ -92,7 +80,6 @@ impl From<GetAudioError> for ApiError {
     }
 }
 
-/// Fetch one typed audio by its identifier.
 #[utoipa::path(
     get,
     operation_id = "get_audio",

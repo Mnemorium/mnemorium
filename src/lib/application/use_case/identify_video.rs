@@ -1,3 +1,5 @@
+//! The `IdentifyVideo` use case.
+
 use crate::domain::model::{Action, ResourceKind, ResourceRef};
 
 use crate::application::authorization::authorize;
@@ -14,23 +16,12 @@ use crate::domain::port::{
 };
 use crate::domain::service::MediaNameInterpreter;
 
-/// Use case implementation for identifying a video from its name.
-///
-/// The use case owns the search policy: it interprets the name once, keeps only
-/// the queries of the kind the route named, searches them in order, returns the
-/// candidates of the first query that yields any and stops on a failure. It
-/// never resolves a candidate's metadata, ranks the candidates, persists
-/// anything or logs the name. It is guarded by `ViewMetadata` on the catalogue: the search
-/// addresses no catalogue resource, so a denial conceals the whole surface.
 pub(crate) struct IdentifyVideo<F, P> {
-    /// Configured provider chain, absent when identification is unavailable.
     metadata_provider: Option<Arc<P>>,
-    /// Factory opening the unit of work wrapping the caller load and the search.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: VideoMetadataProvider> IdentifyVideo<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, metadata_provider: Option<Arc<P>>) -> Self {
         Self {
@@ -76,9 +67,6 @@ where
                     .next()
                     .ok_or(IdentifyVideoError::NoSuchCaller)?;
 
-                // The denial is a security decision the use case owns, so it logs
-                // the catalogued `authz_failed` event (`OBS-002`, `OBS-006`); the
-                // caller still receives the concealed not-found result.
                 authorize(
                     &mut unit_of_work.resources(),
                     &caller,
@@ -119,7 +107,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -142,22 +129,16 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use tracing_test::traced_test;
 
-    /// The caller every test searches for.
     const CALLER_ID: i64 = 1;
 
     type UseCase = IdentifyVideo<TestFactory, MockVideoMetadataProvider>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
-    /// Build a use case over the given caller and permission repositories.
     fn use_case_with(
         users: MockUserRepository,
         resources: MockResourceRepository,
@@ -179,7 +160,6 @@ mod tests {
         }
     }
 
-    /// A candidate for `Inception`, as a provider would report it.
     #[fixture]
     fn candidate() -> Candidate {
         Candidate::new(
@@ -616,7 +596,6 @@ mod tests {
     async fn identify_video_skips_show_hypotheses_on_the_movie_route() -> Result<(), Box<dyn Error>>
     {
         // Arrange: an episode-shaped name yields show queries only, so the movie
-        // route must not search at all.
         let mut provider = MockVideoMetadataProvider::new();
         provider.expect_search().times(0);
         provider.expect_lookup().times(0);
@@ -752,7 +731,6 @@ mod tests {
     async fn identify_video_skips_film_hypotheses_on_the_series_route() -> Result<(), Box<dyn Error>>
     {
         // Arrange: a film-shaped name yields film queries only, so the series
-        // route must not search at all.
         let mut provider = MockVideoMetadataProvider::new();
         provider.expect_search().times(0);
         provider.expect_lookup().times(0);

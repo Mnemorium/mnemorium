@@ -25,15 +25,12 @@ use crate::domain::port::{
 };
 use crate::domain::service::AuthorizationEngine;
 
-/// The summary use case.
 #[derive(Debug)]
 pub(crate) struct GetPermissionSummary<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetPermissionSummary<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -160,14 +157,11 @@ where
     }
 }
 
-/// The resource permission read use case.
 pub(crate) struct GetResourcePermission<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetResourcePermission<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -226,14 +220,11 @@ where
     }
 }
 
-/// The resource permission replacement use case.
 pub(crate) struct PutResourcePermission<F> {
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> PutResourcePermission<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -274,8 +265,6 @@ where
                 let grants = build_grants(resource.resource_id(), &command.grants)?;
                 require_known_principals(&mut unit_of_work, &grants).await?;
 
-                // The set is validated before the first write, so a rejected
-                // replacement leaves the previous set untouched.
                 let saved = unit_of_work
                     .resources()
                     .save(resource.with_visibility(command.visibility), &grants)
@@ -309,14 +298,11 @@ where
     }
 }
 
-/// The revoke use case.
 pub(crate) struct RevokeShare<F> {
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> RevokeShare<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -375,14 +361,11 @@ where
     }
 }
 
-/// The share use case.
 pub(crate) struct ShareResource<F> {
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ShareResource<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -412,8 +395,6 @@ where
                 let caller = load_caller(&mut unit_of_work, command.caller_id).await?;
                 let access = load_resource(&mut unit_of_work, &caller, command.address).await?;
                 require_sharing(&mut unit_of_work, &caller, command.address).await?;
-                // A share may only widen read access: a higher role is an
-                // escalation, not an invalid representation.
                 if !matches!(
                     command.role,
                     ResourceRole::Viewer | ResourceRole::Downloader
@@ -458,7 +439,6 @@ where
     }
 }
 
-/// Load the authenticated caller.
 async fn load_caller<U>(unit_of_work: &mut U, caller_id: NumericID) -> Result<User, PermissionError>
 where
     U: UserUnitOfWork,
@@ -476,7 +456,6 @@ where
         .ok_or(PermissionError::Forbidden)
 }
 
-/// Load one user by identifier.
 async fn load_user<U>(unit_of_work: &mut U, user_id: NumericID) -> Result<User, PermissionError>
 where
     U: UserUnitOfWork,
@@ -494,7 +473,6 @@ where
         .ok_or(PermissionError::NotFound)
 }
 
-/// Load the addressed resource, concealing a missing one.
 async fn load_resource<U>(
     unit_of_work: &mut U,
     caller: &User,
@@ -520,7 +498,6 @@ where
         .ok_or(PermissionError::NotFound)
 }
 
-/// Refuse the request unless `caller` may perform `action` on `address`.
 async fn require<U>(
     unit_of_work: &mut U,
     caller: &User,
@@ -536,7 +513,6 @@ where
         .map_err(|_error| PermissionError::Forbidden)
 }
 
-/// Refuse the request unless `caller` may share or manage `address`.
 async fn require_sharing<U>(
     unit_of_work: &mut U,
     caller: &User,
@@ -554,7 +530,6 @@ where
     require(unit_of_work, caller, address, Action::ManagePermissions).await
 }
 
-/// Read every grant stored on `resource_id`.
 async fn stored_grants<U>(
     unit_of_work: &mut U,
     resource_id: NumericID,
@@ -572,7 +547,6 @@ where
         .map_err(|error| PermissionError::Unknown(error.into()))
 }
 
-/// Build the requested user grant set, rejecting an invalid one.
 fn build_grants(
     resource_id: NumericID,
     requests: &[GrantRequest],
@@ -595,7 +569,6 @@ fn build_grants(
             return Err(PermissionError::Invalid("duplicate_grant"));
         }
         if !matches!(request.principal, Principal::User(_)) {
-            // Role grants are seeded by the migration (`REQ-AUTHORIZATION-035`).
             return Err(PermissionError::Invalid("principal_not_storable"));
         }
         grants.push(
@@ -612,7 +585,6 @@ fn build_grants(
     Ok(grants)
 }
 
-/// Assert that every principal a grant names is a known user.
 async fn require_known_principals<U>(
     unit_of_work: &mut U,
     grants: &[Grant],
@@ -665,7 +637,6 @@ mod tests {
     type Share = ShareResource<TestFactory>;
     type Revoke = RevokeShare<TestFactory>;
 
-    /// One addressable resource with its chain, grants and relations.
     fn access(
         kind: ResourceKind,
         owner: Option<NumericID>,

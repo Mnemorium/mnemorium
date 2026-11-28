@@ -1,41 +1,35 @@
+//! The `CreateMusicGroup` use-case port.
+
 use std::future::Future;
 use std::pin::Pin;
 
 use crate::domain::NumericID;
 use crate::domain::model::MusicGroup;
 
-/// Command to create a music group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct CreateMusicGroupCommand {
-    /// Identifier of the authenticated caller.
     caller_id: NumericID,
-    /// Identifier of the image holding the group's artwork, when set.
     cover_image_id: Option<NumericID>,
-    /// Stage name of the group.
     name: String,
 }
 
 impl CreateMusicGroupCommand {
-    /// Return the identifier of the authenticated caller.
     #[must_use]
     pub(crate) fn caller_id(&self) -> NumericID {
         self.caller_id
     }
 
-    /// Return the identifier of the image holding the group's artwork, if any.
     #[must_use]
     pub(crate) fn cover_image_id(&self) -> Option<NumericID> {
         self.cover_image_id
     }
 
-    /// Return the stage name of the group.
     #[must_use]
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
-    /// Create a new create-group command.
     #[must_use]
     pub(crate) fn new(
         caller_id: NumericID,
@@ -50,59 +44,45 @@ impl CreateMusicGroupCommand {
     }
 }
 
-/// Response of a successful group creation: the stored group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct CreateMusicGroupResponse {
-    /// The group that was stored.
     group: MusicGroup,
 }
 
 impl CreateMusicGroupResponse {
-    /// Return the group that was stored.
     #[must_use]
     pub(crate) fn group(&self) -> &MusicGroup {
         &self.group
     }
 
-    /// Create a new created-group response.
     #[must_use]
     pub(crate) fn new(group: MusicGroup) -> Self {
         Self { group }
     }
 }
 
-/// Error returned when creating a music group.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum CreateMusicGroupError {
-    /// The caller may not manage the library catalogue.
     #[error("the caller may not manage the library")]
     Forbidden,
-    /// The cover image belongs to a user, not to the library.
     #[error("the cover image is not a library image")]
     InvalidCover,
-    /// The name is empty or made only of whitespace.
     #[error("the name must not be empty")]
     InvalidName,
-    /// Another group already carries the name.
     #[error("a music group with this name already exists")]
     NameAlreadyExists,
-    /// The name is longer than the name policy allows.
     #[error("the name is too long")]
     NameTooLong,
-    /// The authenticated caller does not exist anymore.
     #[error("the authenticated user does not exist")]
     NoSuchCaller,
-    /// An unexpected or unmapped error occurred.
     #[error("an unknown error occurred: {0}")]
     Unknown(#[source] anyhow::Error),
 }
 
-/// Use case for creating a music group.
 #[cfg_attr(test, mockall::automock)]
 pub(crate) trait CreateMusicGroupUseCase: Send + Sync {
-    /// Create a group from the command.
     fn execute<'future>(
         &'future self,
         command: CreateMusicGroupCommand,

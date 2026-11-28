@@ -1,18 +1,9 @@
 //! Checked conversions between the numeric types the adapters share.
 
-/// Convert an integral `f64` into an `i64`, or `None` when it is not one.
-///
-/// `{:.0}` renders the exact value rather than the shortest decimal that
-/// round-trips, so the parse is exact and its range check is the conversion:
-/// `as` would truncate, and `f64` implements no `TryFrom` for the integer
-/// types.
 pub(crate) fn integral_i64(value: f64) -> Option<i64> {
     format!("{value:.0}").parse().ok()
 }
 
-/// Convert an integral `f64` into a `u64`, or `None` when it is not one.
-///
-/// The rendering and range check are those of [`integral_i64`].
 pub(crate) fn integral_u64(value: f64) -> Option<u64> {
     format!("{value:.0}").parse().ok()
 }
@@ -33,7 +24,6 @@ mod tests {
     #[test]
     fn integral_i64_keeps_the_exact_integer_past_the_shortest_decimal() {
         // Arrange: the largest `f64` below `i64::MAX` (2^63 - 2^10), whose
-        // shortest round-tripping decimal renders as `…775000`.
         let largest = 2.0f64.powi(63) - 1_024.0f64;
 
         // Act

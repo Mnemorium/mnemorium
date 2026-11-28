@@ -1,3 +1,5 @@
+//! The `put_playlist_track` handler: reorder the tracks of a music playlist.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -10,19 +12,13 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Payload to reorder the tracks of a playlist.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to reorder the tracks of a playlist.")]
 #[non_exhaustive]
 pub(crate) struct ReorderPlaylistTracksRequest {
-    /// Complete permutation of the playlist's current zero-based track indices.
     pub order: Vec<u32>,
 }
 
-/// Reorder the tracks of a music playlist.
-///
-/// Reordering requires `EditMetadata` on the playlist. The body must be a
-/// complete permutation of the current track indices; the tracks are reindexed
-/// to `0..n-1` in the requested order.
 #[utoipa::path(
     put,
     operation_id = "put_playlist_track",
@@ -85,6 +81,7 @@ pub(crate) struct ReorderPlaylistTracksRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Reordering requires `EditMetadata` on the playlist. The body must be a\ncomplete permutation of the current track indices; the tracks are reindexed\nto `0..n-1` in the requested order.",
     summary = "Reorder the tracks of a music playlist"
 )]
 pub(crate) async fn put_playlist_track(

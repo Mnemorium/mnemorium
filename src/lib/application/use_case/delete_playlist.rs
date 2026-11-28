@@ -1,3 +1,5 @@
+//! The `DeletePlaylist` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -12,14 +14,11 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Use case implementation for deleting a playlist.
 pub(crate) struct DeletePlaylist<F> {
-    /// Factory opening the unit of work wrapping the deletion.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> DeletePlaylist<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -98,7 +97,7 @@ where
                     return Err(DeletePlaylistError::NoSuchPlaylist);
                 }
 
-                // The resource outlives the row it addresses unless this unit of
+                // important: The resource outlives the row it addresses unless this unit of
                 // work removes it: a later playlist reuses the freed identifier
                 // and collides with the stale resource (`PERS-020`).
                 unit_of_work
@@ -119,7 +118,6 @@ where
                     .await
                     .map_err(|error| DeletePlaylistError::Unknown(error.into())),
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -422,7 +420,6 @@ mod tests {
         let result = use_case.execute(DeletePlaylistCommand::new(4, 3)).await;
 
         // Assert: the freed playlist identifier must not leave a stale resource
-        // that a later creation collides with.
         assert!(result.is_ok());
         assert!(harness.committed.load(Ordering::SeqCst));
         Ok(())

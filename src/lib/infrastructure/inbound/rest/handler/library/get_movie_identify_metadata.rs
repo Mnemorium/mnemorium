@@ -1,3 +1,5 @@
+//! The `identify_video_movie_metadata` handler: resolve a video provider reference into a film's metadata.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use tracing::warn;
@@ -11,12 +13,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Resolve one provider reference into a film metadata document.
-///
-/// The reference names the provider that issued it; a provider the system does
-/// not serve answers `404 Not Found`. The route reads the provider rather than
-/// the catalogue, and is guarded by `ViewMetadata` on the catalogue. With no provider configured
-/// it answers an `available: false` document.
 #[utoipa::path(
     get,
     operation_id = "identify_video_movie_metadata",
@@ -61,6 +57,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "The reference names the provider that issued it; a provider the system does\nnot serve answers `404 Not Found`. The route reads the provider rather than\nthe catalogue, and is guarded by `ViewMetadata` on the catalogue. With no provider configured\nit answers an `available: false` document.",
     summary = "Resolve a video provider reference into a film's metadata"
 )]
 pub(crate) async fn get_movie_identify_metadata(

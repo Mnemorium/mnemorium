@@ -1,9 +1,10 @@
+//! The SHA-256 content hasher.
+
 use sha2::{Digest as _, Sha256};
 
 use crate::domain::model::{DIGEST_HEX_LENGTH, IntegrityHash};
 use crate::domain::port::{ContentHasher, ContentHasherError, ContentHasherSession};
 
-/// Content hasher backed by the SHA-256 algorithm.
 #[derive(Debug, Default)]
 pub(crate) struct Sha2ContentHasher;
 
@@ -15,9 +16,7 @@ impl ContentHasher for Sha2ContentHasher {
     }
 }
 
-/// One incremental SHA-256 hashing session.
 struct Sha2ContentHasherSession {
-    /// The SHA-256 state fed by every `update`.
     hasher: Sha256,
 }
 
@@ -46,13 +45,10 @@ mod tests {
     use super::*;
     use std::error::Error;
 
-    /// SHA-256 of `b"1234"`, in lowercase hexadecimal.
     const DIGEST_1234: &str = "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4";
 
-    /// SHA-256 of the empty input, in lowercase hexadecimal.
     const DIGEST_EMPTY: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-    /// Stream `chunks` through a fresh hasher and return the digest.
     fn hash(chunks: &[&[u8]]) -> Result<IntegrityHash<DIGEST_HEX_LENGTH>, ContentHasherError> {
         let mut session = Sha2ContentHasher.hasher();
         for chunk in chunks {

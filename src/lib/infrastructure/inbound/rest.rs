@@ -1,11 +1,9 @@
-/// The transport error mapped onto an HTTP status.
+//! The REST adapter: the router, the API error and the `OpenAPI` document.
+
 mod api_error;
-/// The single router state every handler extracts.
 mod app_state;
 mod hal;
-/// The route table and the per-context endpoint folders.
 pub(crate) mod handler;
-/// The authentication, tracing, rate-limit and HAL error layers.
 pub(crate) mod middleware;
 
 pub(crate) use self::api_error::{ApiError, ApiErrorMessage, ErrorBody, error_response};
@@ -53,11 +51,6 @@ use crate::infrastructure::inbound::rest::handler::{
     __path_get_api_index, __path_get_health, get_api_index, get_health,
 };
 
-/// A relative URI reference published as a response header value (`REQ-API-019`).
-///
-/// `utoipa` collects component schemas from response media types only, so a
-/// named type in a `headers(...)` tuple is published with `inline(...)` and
-/// never leaves a `$ref` that does not reach `components.schemas`.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct UriReference;
@@ -80,7 +73,6 @@ impl ToSchema for UriReference {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// An integer `Content-Length` (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct ContentLength;
@@ -103,11 +95,6 @@ impl ToSchema for ContentLength {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// A raw `application/octet-stream` request body.
-///
-/// The handler extracts `Bytes`; this type publishes the payload as a binary
-/// `String`, so the document describes the raw bytes instead of the JSON integer
-/// array a bare `Vec<u8>` would.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct ChunkBody;
@@ -130,10 +117,6 @@ impl ToSchema for ChunkBody {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// An HTTP-date `Last-Modified` (`REQ-API-019`).
-///
-/// The value is an IMF-fixdate, not an RFC 3339 timestamp: the header
-/// validator rejects a date-time value against this header.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct HttpDate;
@@ -155,7 +138,6 @@ impl ToSchema for HttpDate {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// An `ETag` validator (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct EntityTag;
@@ -174,7 +156,6 @@ impl ToSchema for EntityTag {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// A `Content-Range` value (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct ContentRangeHeader;
@@ -196,7 +177,6 @@ impl ToSchema for ContentRangeHeader {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// An `Allow` value (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct AllowMethods;
@@ -215,7 +195,6 @@ impl ToSchema for AllowMethods {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// An `Accept-Ranges` value (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct AcceptRangesHeader;
@@ -234,7 +213,6 @@ impl ToSchema for AcceptRangesHeader {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// A `Cache-Control` value (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct CacheControlHeader;
@@ -256,7 +234,6 @@ impl ToSchema for CacheControlHeader {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// A `Content-Disposition` value (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct ContentDispositionHeader;
@@ -278,7 +255,6 @@ impl ToSchema for ContentDispositionHeader {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// A `WWW-Authenticate` bearer challenge (`REQ-API-019`).
 #[derive(Debug)]
 #[non_exhaustive]
 #[cfg(feature = "api-docs")]
@@ -300,8 +276,6 @@ impl ToSchema for BearerChallenge {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// Add the `bearer_auth` security scheme referenced by the protected
-/// endpoints.
 #[cfg(feature = "api-docs")]
 struct SecurityAddon;
 
@@ -317,17 +291,6 @@ impl utoipa::Modify for SecurityAddon {
     }
 }
 
-/// Declare the `WWW-Authenticate: Bearer` challenge on every `401` response.
-///
-/// `ApiError::into_response` attaches the header to every `401` the server
-/// emits, so the document declares it once here instead of repeating the
-/// header on each of the 82 handler paths. Every operation that can answer
-/// `401` — each `authenticate`-guarded route and `POST /identity/login` —
-/// declares that response, and no unguarded operation declares one.
-///
-/// The addon runs after `utoipa-axum` merges the handler paths: the
-/// document-scoped modifiers in [`ApiDoc`] run before any route is registered,
-/// so they would see an empty path map.
 #[cfg(feature = "api-docs")]
 struct UnauthorizedChallengeAddon;
 
@@ -352,12 +315,6 @@ impl utoipa::Modify for UnauthorizedChallengeAddon {
     }
 }
 
-/// Declare the transport-level `414` every request can receive.
-///
-/// The HTTP/1 parser refuses a request line longer than its 64 KiB buffer
-/// before the router runs, so no handler can answer it and the response has no
-/// body. The document declares it once for every operation rather than
-/// repeating it in each `responses(...)` block.
 #[cfg(feature = "api-docs")]
 struct UriTooLongAddon;
 
@@ -381,12 +338,6 @@ impl utoipa::Modify for UriTooLongAddon {
     }
 }
 
-/// Document-scoped members of the Mnemorium HTTP API.
-///
-/// The path items and their schemas are not declared here: `utoipa-axum`
-/// collects them from the handlers as the routers register their routes, so
-/// [`openapi`] is the complete document and this derive carries only the
-/// members that do not change when an endpoint is added.
 #[derive(utoipa::OpenApi)]
 #[openapi(
     info(
@@ -409,27 +360,12 @@ impl utoipa::Modify for UriTooLongAddon {
 #[cfg(feature = "api-docs")]
 struct ApiDoc;
 
-/// Build the complete `OpenAPI` document of the Mnemorium HTTP API.
-///
-/// Each handler carries its route and its path item, so the document is
-/// assembled from the same declarations the server serves: the context
-/// routers register the routes, `utoipa-axum` collects their paths and
-/// schemas, and the static [`ApiDoc`] members seed the rest. The context list
-/// mirrors [`handler::setup_routes`].
-///
-/// The paths are relative to the `/api/v1` base the document's `servers`
-/// entry declares, so the contexts are nested here without it; the server
-/// router adds that prefix at runtime. With the `api-docs` feature
-/// [`handler::setup_routes`] serves this document as HTML at `/doc` and as
-/// JSON at `/doc/openapi.json`.
 #[must_use]
 #[cfg(feature = "api-docs")]
 pub(crate) fn openapi() -> OpenApi {
     let (_, mut openapi) = OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(get_health))
         .routes(routes!(get_api_index))
-        // The chunk body limit is a runtime layer; the document only needs the
-        // route, so no limit is passed here.
         .nest("/asset", asset_router(None))
         .nest(
             "/identity",
@@ -445,7 +381,6 @@ pub(crate) fn openapi() -> OpenApi {
     openapi
 }
 
-/// Every operation a path item declares.
 #[cfg(feature = "api-docs")]
 fn operations_mut(path_item: &mut PathItem) -> impl Iterator<Item = &mut Operation> {
     [
@@ -464,8 +399,6 @@ fn operations_mut(path_item: &mut PathItem) -> impl Iterator<Item = &mut Operati
     .chain(path_item.additional_operations.values_mut())
 }
 
-/// Build a string schema with a pattern, for a response header whose value
-/// obeys a shape (`REQ-API-019`).
 fn patterned_string(description: &str, pattern: &str) -> RefOr<Schema> {
     ObjectBuilder::new()
         .schema_type(Type::String)

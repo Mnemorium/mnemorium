@@ -1,41 +1,26 @@
+//! The SQLite row models.
+
 #![allow(
     clippy::struct_field_names,
     reason = "STY-SQL-008 names each primary key `<table>_id`, so the field repeats the struct's name"
 )]
 
-/// The asset scope SQL model.
 mod asset_scope;
-/// The audio SQL model.
 mod audio;
-/// The credential SQL model.
 mod credential;
-/// The file SQL model.
 mod file;
-/// The gallery SQL model.
 mod gallery;
-/// The gallery item SQL model.
 mod gallery_item;
-/// The image SQL model.
 mod image;
-/// The movie SQL model.
 mod movie;
-/// The music album SQL model.
 mod music_album;
-/// The music group SQL model.
 mod music_group;
-/// The music playlist SQL model.
 mod music_playlist;
-/// The resource SQL model.
 mod resource;
-/// The series SQL model.
 mod series;
-/// The Root Admin setup-grant SQL model.
 mod setup_grant;
-/// The upload SQL model.
 mod upload;
-/// The user SQL model.
 mod user;
-/// The video SQL model.
 mod video;
 
 pub(crate) use self::asset_scope::{asset_scope_token, parse_asset_scope};

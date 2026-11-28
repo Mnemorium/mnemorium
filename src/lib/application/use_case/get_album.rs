@@ -1,3 +1,5 @@
+//! The `GetAlbum` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -13,14 +15,11 @@ use crate::domain::port::{
     UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for fetching one music album.
 pub(crate) struct GetAlbum<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetAlbum<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -117,7 +116,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -140,10 +138,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = GetAlbum<TestFactory>;
 
-    /// Build one `CD` medium sequencing one recording.
     fn medium(medium_index: u8) -> Result<MusicMedium, Box<dyn Error>> {
         let recording = MusicRecording::try_new(
             900,
@@ -160,7 +156,6 @@ mod tests {
         ))
     }
 
-    /// Build an album holding two `CD` mediums.
     fn album(album_id: i64) -> Result<MusicAlbum, Box<dyn Error>> {
         Ok(MusicAlbum::try_new(
             album_id,
@@ -175,7 +170,6 @@ mod tests {
         )?)
     }
 
-    /// Build an album holding no medium.
     fn empty_album(album_id: i64) -> Result<MusicAlbum, Box<dyn Error>> {
         Ok(MusicAlbum::try_new(
             album_id,

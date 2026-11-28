@@ -1,3 +1,5 @@
+//! The `get_gallery_item_list` handler: list the items of a gallery.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,12 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{GalleryResponse, pa
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// List the items of a gallery.
-///
-/// This route is a true alias of `GET /library/gallery/{id}`: it returns the
-/// same gallery representation, and the `_links.self` of that representation is
-/// the canonical gallery URI, never this alias path. A gallery the caller
-/// cannot read answers `404 Not Found`, indistinguishable from a missing one.
 #[utoipa::path(
     get,
     operation_id = "get_gallery_item_list",
@@ -57,6 +53,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "This route is a true alias of `GET /library/gallery/{id}`: it returns the\nsame gallery representation, and the `_links.self` of that representation is\nthe canonical gallery URI, never this alias path. A gallery the caller\ncannot read answers `404 Not Found`, indistinguishable from a missing one.",
     summary = "List the items of a gallery"
 )]
 pub(crate) async fn get_gallery_item_list(

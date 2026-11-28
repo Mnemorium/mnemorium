@@ -16,14 +16,11 @@ use tokio::task::spawn_blocking;
 
 use crate::domain::port::{MediaEntry, MediaSource, MediaSourceError};
 
-/// Media source backed by the local filesystem under a fixed root.
 pub(crate) struct LocalMediaSource {
-    /// Fixed root every reported path is relative to.
     root: PathBuf,
 }
 
 impl LocalMediaSource {
-    /// Create a source rooted at `root`.
     #[must_use]
     pub(crate) fn new(root: PathBuf) -> Self {
         Self { root }
@@ -74,7 +71,7 @@ impl MediaSource for LocalMediaSource {
                     collect(&root, "", &mut entries)?;
                     Ok(Some(entries))
                 }
-                // A root that is a symlink or a file is not the mount we expect:
+                // important: A root that is a symlink or a file is not the mount we expect:
                 // the adapter never follows it.
                 Ok(_) => Ok(Some(Vec::new())),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -87,14 +84,10 @@ impl MediaSource for LocalMediaSource {
     }
 }
 
-/// Recursively collect the regular files under `dir`.
-///
-/// Hidden entries and symbolic links, whether they name a file or a directory,
-/// are skipped, which keeps every reported path inside `root`.
 fn collect(dir: &Path, relative_dir: &str, entries: &mut Vec<MediaEntry>) -> io::Result<()> {
     let directory = match fs::read_dir(dir) {
         Ok(directory) => directory,
-        // A nested directory the process cannot read is skipped: one
+        // important: A nested directory the process cannot read is skipped: one
         // unreadable subtree must not stop the whole walk. The root itself is
         // different: if it cannot be read, the walk has no truth to report.
         Err(_error) if !relative_dir.is_empty() => return Ok(()),
@@ -120,20 +113,18 @@ fn collect(dir: &Path, relative_dir: &str, entries: &mut Vec<MediaEntry>) -> io:
             format!("{relative_dir}/{name}")
         };
         if metadata.is_dir() {
-            // A nested walk handles its own unreadable entries.
             let _skipped = collect(&entry.path(), &relative, entries);
         } else if metadata.is_file() {
             if let Ok(media_entry) = entry_of(relative, &metadata) {
                 entries.push(media_entry);
             }
         } else {
-            // A socket, FIFO or device is not content the ingest registers.
+            // important: A socket, FIFO or device is not content the ingest registers, so it is skipped.
         }
     }
     Ok(())
 }
 
-/// Build a [`MediaEntry`] from `relative` and its file metadata.
 fn entry_of(relative: String, metadata: &Metadata) -> io::Result<MediaEntry> {
     let size_bytes = i64::try_from(metadata.len())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the file is larger than i64"))?;
@@ -153,7 +144,6 @@ mod tests {
     use std::error::Error;
     use tempfile::tempdir;
 
-    /// Create a symbolic link, available only on a Unix test host.
     fn unix_symlink(original: &Path, link: &Path) -> io::Result<()> {
         use std::os::unix::fs::symlink;
 
@@ -259,8 +249,6 @@ mod tests {
         fs::write(private.join("secret.png"), b"abc")?;
         fs::write(tmp.path().join("visible.png"), b"abc")?;
         fs::set_permissions(&private, fs::Permissions::from_mode(0o000))?;
-        // A privileged test process can still read the directory, so there is
-        // no permission boundary to assert.
         if fs::read_dir(&private).is_ok() {
             fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
             return Ok(());

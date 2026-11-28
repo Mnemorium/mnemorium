@@ -1,3 +1,5 @@
+//! The `update_user` handler: update a user profile.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
@@ -13,48 +15,33 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLinks, hal_json};
 
-/// Payload to update the profile of a user.
-///
-/// Every attribute is optional; an omitted attribute leaves the stored value
-/// unchanged.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to update the profile of a user.\n\nEvery attribute is optional; an omitted attribute leaves the stored value\nunchanged."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchUserRequest {
-    /// New email address.
     #[schema(format = "email", min_length = 1)]
     pub email: Option<String>,
-    /// New role. Only the Root Admin may change the role of a user.
-    // The raw wire value is validated by the handler so a value outside the
-    // discrete list is classified as `enum_validation_failed` (`OBS-006`)
-    // rather than a generic deserialization failure.
     #[schema(value_type = Option<Role>)]
     pub role: Option<String>,
-    /// New username; must be 4 to 100 characters long and contain no whitespace
-    /// or NUL character. Uppercase letters are allowed, and the submitted value
-    /// is stored unchanged.
     #[schema(min_length = 4, max_length = 100, pattern = r"^[^\s\u0085\x00]+$")]
     pub username: Option<String>,
 }
 
-/// Updated user returned by a successful update.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Updated user returned by a successful update.")]
 #[non_exhaustive]
 struct PatchUserResponse {
-    /// Email address of the user, when one was provided.
     #[schema(format = "email")]
     pub email: Option<String>,
-    /// Unique identifier of the user.
     pub id: NumericID,
-    /// Link to the updated user resource.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// Role of the user.
     pub role: Role,
-    /// Username of the user.
     pub username: String,
 }
 
-/// Map the updated-user response onto its HTTP representation.
 impl From<UpdateUserResponseData> for PatchUserResponse {
     fn from(response: UpdateUserResponseData) -> Self {
         Self {
@@ -67,7 +54,6 @@ impl From<UpdateUserResponseData> for PatchUserResponse {
     }
 }
 
-/// Map an update-user error to its API error.
 impl From<UpdateUserError> for ApiError {
     fn from(err: UpdateUserError) -> Self {
         match err {
@@ -87,12 +73,6 @@ impl From<UpdateUserError> for ApiError {
     }
 }
 
-/// Update the profile of a user by its identifier.
-///
-/// Requires an `Admin` caller. The root admin (identifier `0`) cannot be
-/// updated by anyone. A non-root `Admin` may update its own profile (username
-/// and email) but may not modify another admin; it may update standard users
-/// of the instance. Only the Root Admin may change the role of a user.
 #[utoipa::path(
     patch,
     operation_id = "update_user",
@@ -162,6 +142,7 @@ impl From<UpdateUserError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Requires an `Admin` caller. The root admin (identifier `0`) cannot be\nupdated by anyone. A non-root `Admin` may update its own profile (username\nand email) but may not modify another admin; it may update standard users\nof the instance. Only the Root Admin may change the role of a user.",
     summary = "Update a user profile"
 )]
 pub(crate) async fn patch_user(

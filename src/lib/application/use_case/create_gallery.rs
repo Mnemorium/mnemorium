@@ -1,3 +1,5 @@
+//! The `CreateGallery` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -18,14 +20,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// Use case implementation for creating a gallery.
 pub(crate) struct CreateGallery<F> {
-    /// Factory opening the unit of work wrapping the creation.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> CreateGallery<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -141,13 +140,7 @@ where
                     .create(gallery)
                     .await
                     .map_err(|error| match error {
-                        // A concurrent insert won the race for the per-owner
-                        // unique name; the use case translates the port's
-                        // `AlreadyExist` so the caller cannot own a second
-                        // gallery with the same name either way (`STY-RUST-014`).
                         RepositoryError::AlreadyExist => CreateGalleryError::NameAlreadyExists,
-                        // Every other variant maps to `Unknown`; naming them
-                        // keeps a new port variant a compile error here.
                         RepositoryError::Conflict
                         | RepositoryError::DataIntegrityViolation
                         | RepositoryError::ConcurrencyConflict
@@ -193,7 +186,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -1088,7 +1080,6 @@ mod tests {
     async fn create_gallery_denied_on_the_collection_returns_forbidden()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the `GALLERY_COLLECTION` surface belongs to another principal
-        // and carries no allow, so the `CreateChild` decision refuses.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository, caller_id: i64| -> Result<(), Box<dyn Error>> {
             let caller = User::try_new(

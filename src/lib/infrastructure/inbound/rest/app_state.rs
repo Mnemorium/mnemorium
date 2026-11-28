@@ -1,3 +1,5 @@
+//! The shared state the REST handlers receive.
+
 use std::sync::Arc;
 
 use axum::extract::FromRef;
@@ -8,55 +10,37 @@ use crate::application::port::{
 use crate::domain::model::{Configuration, InstanceState};
 use crate::infrastructure::outbound::jwt::JwtTokenProvider;
 
-/// Application state injected into routers and middleware.
-///
-/// Holds the immutable configuration, the immutable instance identity and the
-/// per-context use-case factories the inbound layer builds its use cases from.
-/// It deliberately does not cache a token provider: the `FromRef` impl builds
-/// one from the identity and the configured lifetime, so the auth middleware
-/// validates with the same secret and TTL the Identity use cases issue with.
 #[derive(Clone)]
 pub(crate) struct AppState {
-    /// Factory building the Asset use cases.
     asset_use_case_factory: Arc<dyn AssetUseCaseFactory>,
-    /// Immutable application configuration.
     configuration: Arc<Configuration>,
-    /// Factory building the Identity use cases.
     identity_use_case_factory: Arc<dyn IdentityUseCaseFactory>,
-    /// Immutable instance identity carrying the secrets.
     instance_state: Arc<InstanceState>,
-    /// Factory building the Library use cases.
     library_use_case_factory: Arc<dyn LibraryUseCaseFactory>,
-    /// Factory building the User use cases.
     user_use_case_factory: Arc<dyn UserUseCaseFactory>,
 }
 
 impl AppState {
-    /// Return the factory building the Asset use cases.
     #[must_use]
     pub(crate) fn asset_use_case_factory(&self) -> Arc<dyn AssetUseCaseFactory> {
         Arc::clone(&self.asset_use_case_factory)
     }
 
-    /// Return the immutable application configuration.
     #[must_use]
     pub(crate) fn configuration(&self) -> Arc<Configuration> {
         Arc::clone(&self.configuration)
     }
 
-    /// Return the factory building the Identity use cases.
     #[must_use]
     pub(crate) fn identity_use_case_factory(&self) -> Arc<dyn IdentityUseCaseFactory> {
         Arc::clone(&self.identity_use_case_factory)
     }
 
-    /// Return the factory building the Library use cases.
     #[must_use]
     pub(crate) fn library_use_case_factory(&self) -> Arc<dyn LibraryUseCaseFactory> {
         Arc::clone(&self.library_use_case_factory)
     }
 
-    /// Create a new application state.
     #[must_use]
     pub(crate) fn new(
         asset_use_case_factory: Arc<dyn AssetUseCaseFactory>,
@@ -76,7 +60,6 @@ impl AppState {
         }
     }
 
-    /// Return the factory building the User use cases.
     #[must_use]
     pub(crate) fn user_use_case_factory(&self) -> Arc<dyn UserUseCaseFactory> {
         Arc::clone(&self.user_use_case_factory)
@@ -111,7 +94,6 @@ mod tests {
         let token = fixture.issue(11).await?.value().to_owned();
 
         // Assert: the extracted provider is built from the immutable identity,
-        // not from a startup-cached provider.
         assert_eq!(provider.validate(&token).await?, 11);
         Ok(())
     }

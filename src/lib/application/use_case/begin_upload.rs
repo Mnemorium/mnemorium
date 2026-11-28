@@ -1,3 +1,5 @@
+//! The `BeginUpload` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -20,22 +22,15 @@ use crate::domain::port::{
     UploadRepository as _, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for beginning an upload session.
 pub(crate) struct BeginUpload<F, S> {
-    /// Fixed size of every chunk except the last, in bytes.
     chunk_size: u64,
-    /// Lifetime of an upload session, in seconds.
     expiry_seconds: u64,
-    /// Storage adapter creating the staging file.
     file_storage: Arc<S>,
-    /// Maximum size of a single uploaded file, in bytes.
     max_file_size_bytes: u64,
-    /// Factory opening the unit of work wrapping the upload creation.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage> BeginUpload<F, S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -74,7 +69,7 @@ where
         Box::pin(async move {
             let integrity_hash = command.integrity_hash().clone();
 
-            // Reject oversized requests before opening a transaction, building a
+            // important: Reject oversized requests before opening a transaction, building a
             // bitmap, or preallocating the staging file: nothing is allocated
             // from a client-declared size above the configured maximum.
             let file_size = command.file_size();
@@ -121,7 +116,7 @@ where
                 return Err(BeginUploadError::FileTooLarge);
             }
 
-            // The library root is the operator's mount and is never created, so
+            // important: The library root is the operator's mount and is never created, so
             // a missing root fails the begin before anything is allocated rather
             // than after the client has uploaded the whole file.
             match file_storage.directory_exist(&media_root()).await {
@@ -135,7 +130,7 @@ where
                 .await
                 .map_err(|error| BeginUploadError::Unknown(error.into()))?;
 
-            // Once the upload row exists a staging file may be created; every
+            // important: Once the upload row exists a staging file may be created; every
             // path that does not commit the row must remove it. A leftover file
             // otherwise collides with the rowid SQLite reuses after a rollback,
             // which wedges every later upload.
@@ -210,7 +205,7 @@ where
                     .await
                     .map_err(|error| BeginUploadError::Unknown(error.into()))?;
 
-                // From here on a staging file may exist on disk for this
+                // important: From here on a staging file may exist on disk for this
                 // identifier; the cleanup below must remove it unless the unit
                 // of work commits.
                 staged_upload_id = Some(upload.id());
@@ -279,7 +274,7 @@ where
                         Ok(value)
                     }
                     Err(error) => {
-                        // The commit outcome is ambiguous: the row may or may
+                        // important: The commit outcome is ambiguous: the row may or may
                         // not be persisted. Removing the staging file cannot
                         // wedge later uploads, whereas leaving it behind can.
                         discard_staging(file_storage.as_ref(), staged_upload_id).await;
@@ -287,7 +282,6 @@ where
                     }
                 },
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     discard_staging(file_storage.as_ref(), staged_upload_id).await;
                     Err(error)
@@ -297,13 +291,6 @@ where
     }
 }
 
-/// Best-effort remove the staging file of an upload whose row was not committed.
-///
-/// A missing staging file is success and an absent identifier is a no-op. A
-/// deletion failure is swallowed, never fatal: the file-storage adapter owns the
-/// failure log (`OBS-002`) and the caller already carries the error that aborted
-/// the begin. A staging file survives only a process death between creating it
-/// and committing the row; a future reaper covers that.
 async fn discard_staging<S>(file_storage: &S, upload_id: Option<NumericID>)
 where
     S: FileStorage,
@@ -315,9 +302,7 @@ where
         .delete_upload_file(&staged_path(staged))
         .await
         .is_err()
-    {
-        // The file-storage adapter owns the failure log (`OBS-002`).
-    }
+    {}
 }
 
 #[cfg(test)]
@@ -338,21 +323,14 @@ mod tests {
 
     const DEFAULT_MAX_FILE_SIZE: u64 = 1_000_000;
 
-    /// Largest declared file size that still splits into exactly
-    /// [`MAX_TOTAL_CHUNKS`] chunks.
     const MAX_TOTAL_CHUNKS_FILE_BYTES: u64 = MAX_TOTAL_CHUNKS as u64 * CHUNK_SIZE;
 
     type UseCase = BeginUpload<TestFactory, MockFileStorage>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set to force the unit of work commit to fail.
         commit_fails: Arc<AtomicBool>,
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
@@ -475,9 +453,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -561,9 +536,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -656,9 +628,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -741,9 +710,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -873,9 +839,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -960,9 +923,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1033,7 +993,7 @@ mod tests {
                     .expect_create_upload_file()
                     .times(1)
                     .returning(|_, _| Box::pin(async { Err(StorageError::Unavailable) }));
-                // The failed create may have left a file behind, so the rollback
+                // important: The failed create may have left a file behind, so the rollback
                 // must also discard the staging file of the created row.
                 file_storage
                     .expect_delete_upload_file()
@@ -1059,9 +1019,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1103,8 +1060,6 @@ mod tests {
     async fn begin_upload_failure_after_staging_creation_deletes_staging_file()
     -> Result<(), Box<dyn Error>> {
         // Arrange
-        // An expiry that does not fit in `i64` aborts the begin after the row
-        // and the staging file exist, exercising the compensation path.
         let harness = {
             let setup: Box<
                 dyn FnOnce(
@@ -1149,9 +1104,6 @@ mod tests {
                 let mut mime_types = MockMimeTypeRepository::new();
                 let mut file_storage = MockFileStorage::new();
                 setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                // The library root is present unless the caller says otherwise. The
-                // expectation tolerates being unreached: a request rejected on its
-                // declared size or name never looks at the root.
                 file_storage
                     .expect_directory_exist()
                     .times(0..)
@@ -1244,9 +1196,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1340,9 +1289,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1389,7 +1335,7 @@ mod tests {
     async fn begin_upload_file_over_max_size_returns_file_too_large() -> Result<(), Box<dyn Error>>
     {
         // Arrange
-        // No repository or storage expectation: the rejection must happen before
+        // important: No repository or storage expectation: the rejection must happen before
         // any of them is reached (mockall fails the test on an unexpected call).
         let harness = {
             let setup: Box<
@@ -1417,9 +1363,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1497,8 +1440,6 @@ mod tests {
     #[traced_test]
     async fn begin_upload_zero_file_size_returns_invalid_file_size() -> Result<(), Box<dyn Error>> {
         // Arrange
-        // No repository or storage expectation: the rejection must happen before
-        // any of them is reached (mockall fails the test on an unexpected call).
         let harness = {
             let setup: Box<
                 dyn FnOnce(
@@ -1525,9 +1466,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1603,9 +1541,6 @@ mod tests {
     #[traced_test]
     async fn begin_upload_max_total_chunks_succeeds() -> Result<(), Box<dyn Error>> {
         // Arrange
-        // Exactly `MAX_TOTAL_CHUNKS` chunks is the largest file the chunk-count
-        // backstop accepts. `max_file_size_bytes` equals the declared size, so
-        // the size rule is satisfied at its limit and the chunk rule decides.
         let harness = {
             let setup: Box<
                 dyn FnOnce(
@@ -1656,9 +1591,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1705,7 +1637,7 @@ mod tests {
     #[traced_test]
     async fn begin_upload_too_many_chunks_returns_file_too_large() -> Result<(), Box<dyn Error>> {
         // Arrange
-        // One byte past the largest file that fits in `MAX_TOTAL_CHUNKS`
+        // important: One byte past the largest file that fits in `MAX_TOTAL_CHUNKS`
         // chunks. `max_file_size_bytes` equals the declared size, so the size
         // rule is satisfied and only the chunk-count backstop can reject.
         let file_size = MAX_TOTAL_CHUNKS_FILE_BYTES + 1;
@@ -1735,9 +1667,6 @@ mod tests {
                         let mut mime_types = MockMimeTypeRepository::new();
                         let mut file_storage = MockFileStorage::new();
                         setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                        // The library root is present unless the caller says otherwise. The
-                        // expectation tolerates being unreached: a request rejected on its
-                        // declared size or name never looks at the root.
                         file_storage
                             .expect_directory_exist()
                             .times(0..)
@@ -1815,7 +1744,6 @@ mod tests {
     async fn begin_upload_absent_library_root_returns_library_unavailable()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the library root is absent and the use case must stop before
-        // creating a session or a staging file.
         let harness = {
             let setup: Box<
                 dyn FnOnce(
@@ -1833,9 +1761,6 @@ mod tests {
                 let mut mime_types = MockMimeTypeRepository::new();
                 let mut file_storage = MockFileStorage::new();
                 setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                // The library root is present unless the caller says otherwise. The
-                // expectation tolerates being unreached: a request rejected on its
-                // declared size or name never looks at the root.
                 file_storage
                     .expect_directory_exist()
                     .times(0..)
@@ -1875,7 +1800,6 @@ mod tests {
     #[tokio::test]
     async fn begin_upload_keeps_the_chunk_size_it_was_built_with() -> Result<(), Box<dyn Error>> {
         // Arrange: the use case holds the chunk size it was built with and reads
-        // no configuration itself, so a runtime change cannot reach a session.
         let harness = (move |chunk_size: u64| -> Result<Harness, Box<dyn Error>> {
             {
                 let setup: Box<
@@ -1918,9 +1842,6 @@ mod tests {
                     let mut mime_types = MockMimeTypeRepository::new();
                     let mut file_storage = MockFileStorage::new();
                     setup(&mut uploads, &mut mime_types, &mut file_storage)?;
-                    // The library root is present unless the caller says otherwise. The
-                    // expectation tolerates being unreached: a request rejected on its
-                    // declared size or name never looks at the root.
                     file_storage
                         .expect_directory_exist()
                         .times(0..)

@@ -1,33 +1,21 @@
+//! The `SetupToken` domain service.
+
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use sha2::Sha256;
 
-/// Length of a derived setup token, in characters.
 pub(crate) const SETUP_TOKEN_LENGTH: usize = 8;
 
-/// Position of the display separator inside a setup token.
 const DISPLAY_SEPARATOR_POSITION: usize = 4;
 
-/// Prefix separating the setup-token derivation from every other pepper use.
 const DOMAIN_SEPARATION_PREFIX: &[u8] = b"mnemorium/root-admin-setup/v1";
 
-/// Crockford base32 alphabet: `0`-`9` and `A`-`Z` without `I`, `L`, `O` and `U`.
 const CROCKFORD_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// Domain service deriving and checking the Root Admin setup token.
-///
-/// The derivation is a pure function of the instance's **Site pepper** and a
-/// stored nonce, so it is stateless and shared by the bootstrap and the setup
-/// use case. The token never exists in the datastore: the grant stores only the
-/// nonce the derivation consumes.
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub(crate) struct SetupTokenDeriver;
 
 impl SetupTokenDeriver {
-    /// Derive the token for `nonce` under `pepper`.
-    ///
-    /// The token is eight Crockford base32 characters: the first 40 bits of
-    /// `HMAC-SHA256(pepper, domain-separation-prefix || nonce)`.
     #[must_use]
     pub(crate) fn derive(pepper: &str, nonce: &str) -> String {
         let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(pepper.as_bytes()) else {
@@ -37,8 +25,6 @@ impl SetupTokenDeriver {
         mac.update(nonce.as_bytes());
         let digest = mac.finalize().into_bytes();
 
-        // The first forty bits of the digest, held in a value wide enough that
-        // no group extraction can overflow.
         let mut bits: u64 = 0;
         for byte in digest.iter().take(5) {
             bits = bits.wrapping_shl(8) | u64::from(*byte);
@@ -56,7 +42,6 @@ impl SetupTokenDeriver {
         token
     }
 
-    /// Render `token` as the displayed `XXXX-XXXX` form.
     #[must_use]
     pub(crate) fn display(token: &str) -> String {
         let mut shown = String::with_capacity(SETUP_TOKEN_LENGTH + 1);
@@ -69,10 +54,6 @@ impl SetupTokenDeriver {
         shown
     }
 
-    /// Fold a submitted token to the derived form.
-    ///
-    /// Case is ignored, the separator and surrounding whitespace are dropped,
-    /// and `I`/`L` are read as `1` while `O` is read as `0`.
     #[must_use]
     pub(crate) fn normalize(submitted: &str) -> String {
         submitted
@@ -86,10 +67,6 @@ impl SetupTokenDeriver {
             .collect()
     }
 
-    /// Return whether `submitted` names the grant derived from `nonce`.
-    ///
-    /// The comparison is constant time over the derived length, so a caller
-    /// cannot learn which character differed.
     #[must_use]
     pub(crate) fn verify(pepper: &str, nonce: &str, submitted: &str) -> bool {
         let expected = Self::derive(pepper, nonce);
@@ -98,7 +75,6 @@ impl SetupTokenDeriver {
     }
 }
 
-/// Compare two byte strings without short-circuiting on the first difference.
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;

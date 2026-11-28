@@ -23,101 +23,73 @@ use crate::infrastructure::outbound::reqwest::{
     read_payload, request_url,
 };
 
-/// Base address of the `OMDb` API.
 const DEFAULT_BASE_URL: &str = "https://www.omdbapi.com/";
 
-/// Hosts `OMDb` serves poster artwork from.
 const OMDB_ARTWORK_HOSTS: &[&str] = &["ia.media-imdb.com", "m.media-amazon.com"];
 
-/// Security-event operation name owned by the `OMDb` adapter.
 const OPERATION: &str = "video_metadata";
 
-/// One `OMDb` detail payload, for a film, a show or an episode.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct DetailPayload {
-    /// Country names the provider reports.
     #[serde(default)]
     country: Option<String>,
-    /// Refusal message the provider reports.
     #[serde(default)]
     error: Option<String>,
-    /// Genre names the provider reports.
     #[serde(default)]
     genre: Option<String>,
-    /// Plot summary.
     #[serde(default)]
     plot: Option<String>,
-    /// Address of the poster.
     #[serde(default)]
     poster: Option<String>,
-    /// Date the work was released or first aired, in `OMDb`'s format.
     #[serde(default)]
     released: Option<String>,
-    /// Whether the provider answered.
     #[serde(default)]
     response: Option<String>,
-    /// Title the provider reports.
     #[serde(default)]
     title: Option<String>,
 }
 
-/// One `OMDb` search hit.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct SearchHit {
-    /// Identifier `OMDb` issued for the work.
     #[serde(default, rename = "imdbID")]
     imdb_id: Option<String>,
-    /// Title the provider reports.
     #[serde(default)]
     title: Option<String>,
-    /// Year the provider reports.
     #[serde(default)]
     year: Option<String>,
 }
 
-/// The result of one `OMDb` search.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct SearchPayload {
-    /// Refusal message the provider reports.
     #[serde(default)]
     error: Option<String>,
-    /// Whether the provider answered.
     #[serde(default)]
     response: Option<String>,
-    /// Hits the search returned, in `OMDb`'s order.
     #[serde(default)]
     search: Option<Vec<SearchHit>>,
 }
 
-/// Video metadata provider backed by the `OMDb` API.
 pub(crate) struct OmdbVideoMetadataProvider {
-    /// API key the request carries.
     api_key: String,
-    /// Client downloading the artwork under the adapter's policy.
     artwork: ArtworkClient,
-    /// Base address of the API.
     base_url: String,
-    /// Client carrying the request timeout.
     client: Client,
 }
 
 impl OmdbVideoMetadataProvider {
-    /// Emit the owning layer's event for `error` and return it unchanged.
     fn fault(error: ExternalServiceError) -> ExternalServiceError {
         log_provider_fault(OPERATION, error.classification());
         error
     }
 
-    /// Create a provider talking to the production endpoint.
     #[must_use]
     pub(crate) fn new(api_key: String) -> Self {
         Self::with_base_url(api_key, DEFAULT_BASE_URL.to_owned(), REQUEST_TIMEOUT)
     }
 
-    /// Build the request for the base address, carrying the credential.
     fn request(&self, pairs: &[(&str, &str)]) -> Option<RequestBuilder> {
         let mut all: Vec<(&str, &str)> = pairs.to_vec();
         all.push(("apikey", self.api_key.as_str()));
@@ -125,8 +97,6 @@ impl OmdbVideoMetadataProvider {
         Some(self.client.get(url))
     }
 
-    /// Replace the artwork client, so a test can stand the image CDN in for
-    /// `wiremock`.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn with_artwork_client(mut self, artwork: ArtworkClient) -> Self {
@@ -134,7 +104,6 @@ impl OmdbVideoMetadataProvider {
         self
     }
 
-    /// Create a provider talking to `base_url`, with the given timeout.
     #[must_use]
     pub(crate) fn with_base_url(api_key: String, base_url: String, timeout: Duration) -> Self {
         let client = Client::builder()
@@ -297,7 +266,6 @@ impl VideoMetadataProvider for OmdbVideoMetadataProvider {
     }
 }
 
-/// Map `OMDb`'s country names onto an uppercase ISO alpha-2 code.
 fn mapped_country(value: Option<&str>) -> Option<String> {
     let names = value?;
     names.split(',').find_map(|name| {
@@ -352,7 +320,6 @@ fn mapped_country(value: Option<&str>) -> Option<String> {
     })
 }
 
-/// Map `OMDb`'s genre names onto the shared vocabulary, canonically ordered.
 fn mapped_genres(value: Option<&str>) -> Vec<Genre> {
     let mut genres = Vec::new();
     let mut unmatched: u64 = 0;
@@ -379,7 +346,6 @@ fn mapped_genres(value: Option<&str>) -> Vec<Genre> {
     genres
 }
 
-/// Parse `OMDb`'s `16 Jul 2010` release date, treating `N/A` as absent.
 fn parse_release_date(value: Option<&str>) -> Option<NaiveDate> {
     let text = value?;
     if text.is_empty() || text == "N/A" {
@@ -388,8 +354,6 @@ fn parse_release_date(value: Option<&str>) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(text, "%d %b %Y").ok()
 }
 
-/// Classify `OMDb`'s `Response:"False"` refusal: an invalid key is an
-/// authentication failure, every other message is "not found".
 fn refusal(error: Option<&str>) -> Option<ExternalServiceError> {
     let message = error?;
     message
@@ -410,50 +374,36 @@ mod tests {
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    /// The search payload `wiremock` serves.
     const SEARCH: &str = include_str!("fixtures/omdb/search.json");
 
-    /// The refusal `wiremock` serves for a search that matched nothing.
     const NOT_FOUND: &str = include_str!("fixtures/omdb/not_found.json");
 
-    /// The refusal `wiremock` serves for an invalid key.
     const INVALID_KEY: &str = include_str!("fixtures/omdb/invalid_key.json");
 
-    /// The film detail payload `wiremock` serves.
     const MOVIE: &str = include_str!("fixtures/omdb/movie.json");
 
-    /// The show detail payload `wiremock` serves.
     const SERIES: &str = include_str!("fixtures/omdb/series.json");
 
-    /// The episode detail payload `wiremock` serves.
     const EPISODE: &str = include_str!("fixtures/omdb/episode.json");
 
-    /// The film detail payload whose date is the `N/A` placeholder.
     const MOVIE_PLACEHOLDERS: &str = include_str!("fixtures/omdb/movie_placeholders.json");
 
-    /// The film detail payload whose country the mapping does not contain.
     const MOVIE_UNMAPPABLE_COUNTRY: &str =
         include_str!("fixtures/omdb/movie_unmappable_country.json");
 
-    /// The 1×1 image `wiremock` serves as artwork.
     const ARTWORK: &[u8] = include_bytes!("fixtures/artwork/pixel.png");
 
-    /// The poster host the golden payloads name.
     const POSTER_HOST: &str = "https://m.media-amazon.com";
 
-    /// Timeout the adapter tests give one request.
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-    /// The sentinel key every test configures, so a leak is detectable.
     const SENTINEL: &str = "SENTINEL_OMDB_KEY";
 
-    /// A provider pointed at `server`, with the mock host as the artwork host.
     fn provider(server: &MockServer, timeout: Duration) -> OmdbVideoMetadataProvider {
         OmdbVideoMetadataProvider::with_base_url(SENTINEL.to_owned(), server.uri(), timeout)
             .with_artwork_client(ArtworkClient::for_test("127.0.0.1"))
     }
 
-    /// Mount a JSON answer on the base address.
     async fn mount_json(server: &MockServer, body: &str) {
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(200).set_body_string(body))
@@ -461,17 +411,10 @@ mod tests {
             .await;
     }
 
-    /// Point the golden payload's poster at `server`.
     fn with_local_poster(body: &str, server: &MockServer) -> String {
         body.replace(POSTER_HOST, &server.uri())
     }
 
-    /// The query a test searches for.
-    ///
-    /// # Errors
-    ///
-    /// Returns the constructor's error when the title is empty, which no test
-    /// passes.
     fn query(
         kind: VideoKind,
         title: &str,

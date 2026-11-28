@@ -1,7 +1,4 @@
-//! The server launcher.
-//!
-//! The composition root lives in the library (`src/lib/app.rs`, `STY-RUST-064`);
-//! this binary only launches it.
+//! The server launcher: the binary that starts the composition root in the library.
 
 use mnemorium::app;
 

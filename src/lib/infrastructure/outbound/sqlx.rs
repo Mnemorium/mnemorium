@@ -1,43 +1,25 @@
-/// The audio repository adapter.
+//! The SQLite adapters: the connection, migrations, row models and repositories.
+
 mod audio_repository;
-/// The credential repository adapter.
 mod credential_repository;
 mod error_mapping;
-/// The file repository adapter.
 mod file_repository;
-/// The gallery repository adapter.
 mod gallery_repository;
-/// The grant repository adapter.
 mod grant_repository;
-/// The image repository adapter.
 mod image_repository;
-/// The mime type repository adapter.
 mod mime_type_repository;
-/// The SQL row models the repositories decode into.
 pub(crate) mod model;
-/// The movie repository adapter.
 mod movie_repository;
-/// The music album repository adapter.
 mod music_album_repository;
-/// The music group repository adapter.
 mod music_group_repository;
-/// The music playlist repository adapter.
 mod music_playlist_repository;
-/// The shared SQL filter and sort clause builders.
 mod query_filter;
-/// The resource repository adapter.
 mod resource_repository;
-/// The series repository adapter.
 mod series_repository;
-/// The Root Admin setup-grant repository adapter.
 mod setup_grant_repository;
-/// The `SQLite` unit of work and its factory.
 mod unit_of_work;
-/// The upload repository adapter.
 mod upload_repository;
-/// The user repository adapter.
 mod user_repository;
-/// The video repository adapter.
 mod video_repository;
 
 pub(crate) use self::audio_repository::SqlxAudioRepository;
@@ -67,21 +49,10 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use tracing::warn;
 
-/// Time a connection waits for a lock held by another connection.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-/// Upper bound of the write-ahead log file, in bytes (67 108 864; 64 MiB).
-///
-/// The value is a string because the consumer is a SQL pragma.
+// important: 67108864 is the 64 MiB write-ahead-log size limit, stated in bytes because the pragma takes a byte count.
 const WAL_SIZE_LIMIT_BYTES: &str = "67108864";
 
-/// Initializes the `SQLite` database connection pool, creating the database file
-/// when it does not exist.
-///
-/// # Errors
-///
-/// Returns an error when the database file cannot be created, when the
-/// connection to the database cannot be established, or when applying
-/// migrations fails.
 pub(crate) async fn init_db(
     db_file: &str,
     max_connections: u32,
@@ -91,7 +62,7 @@ pub(crate) async fn init_db(
         warn!("sqlite database file {db_file} did not exist; created it");
     }
 
-    // Write-ahead logging lets a read transaction (for example the one hashing
+    // important: Write-ahead logging lets a read transaction (for example the one hashing
     // a staged upload) coexist with the single concurrent writer instead of
     // blocking it, which is what makes a pool larger than one connection
     // useful. The busy timeout bounds how long a connection waits for a lock
@@ -121,7 +92,6 @@ pub(crate) async fn init_db(
     Ok(pool)
 }
 
-/// Fixtures the `SQLite` adapter tests share (TEST-044).
 #[cfg(test)]
 mod test_helpers {
     use std::error::Error;
@@ -144,19 +114,9 @@ mod test_helpers {
     use tokio::sync::Barrier;
     use tokio::task::JoinSet;
 
-    /// A second digest, distinct from [`DIGEST`], for a second seeded file.
     pub(crate) const DIGEST_ALT: &str =
         "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
-    /// Open a migrated in-memory database — one `:memory:` connection per call so
-    /// each test runs against a fresh datastore (TEST-033), capped at a single
-    /// connection (TEST-034) — and return the transaction the repository under
-    /// test operates on.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the in-memory database cannot be opened or when
-    /// applying the migrations fails.
     pub(crate) async fn begin_transaction() -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -1127,11 +1087,6 @@ mod test_helpers {
         Ok(())
     }
 
-    /// Open a migrated in-memory database, one connection per call, so each
-    /// test runs against a fresh database (TEST-033). The two pragmas mirror
-    /// [`init_db`]: foreign-key enforcement backs the cascade tests and
-    /// recursive triggers make the implicit delete of an `INSERT OR REPLACE`
-    /// fire the default-gallery guard.
     #[fixture]
     pub(crate) async fn in_memory_pool() -> Result<SqlitePool, Box<dyn Error>> {
         let pool = SqlitePoolOptions::new()
@@ -1145,16 +1100,6 @@ mod test_helpers {
         Ok(pool)
     }
 
-    /// Open a migrated on-disk database with `connections` pooled connections.
-    ///
-    /// The write lock is observable only across two connections and only
-    /// outside `:memory:`, where each connection would get its own database.
-    /// The `init_db` tests above open an on-disk database for the same reason.
-    ///
-    /// The unit-of-work lock intent is asserted here rather than beside the
-    /// factory: `TEST-046` keeps the factory file free of test constructs, and
-    /// this module already owns the datastore configuration the intent relies
-    /// on.
     pub(crate) async fn disk_pool(
         connections: u32,
     ) -> Result<(tempfile::TempDir, SqlitePool), Box<dyn Error>> {
@@ -1164,10 +1109,6 @@ mod test_helpers {
         Ok((tmp, pool))
     }
 
-    /// Ask a second connection for the write lock without waiting for it.
-    ///
-    /// Succeeds when the lock is free; the probe then releases it, so the
-    /// connection returns to the pool outside any transaction.
     pub(crate) async fn try_write_lock(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         let mut connection = pool.acquire().await?;
         sqlx::query("PRAGMA busy_timeout = 0")
@@ -1180,7 +1121,6 @@ mod test_helpers {
         Ok(())
     }
 
-    /// The extended result code a failing statement carried, when it has one.
     pub(crate) fn sqlite_code(error: sqlx::Error) -> Option<String> {
         if let sqlx::Error::Database(database) = error {
             database.code().map(std::borrow::Cow::into_owned)
@@ -1189,13 +1129,6 @@ mod test_helpers {
         }
     }
 
-    /// One unit of work that reads before it writes, then commits.
-    ///
-    /// This is the shape of every writing use case: the ingest scan searches the
-    /// row it is about to insert, so the transaction holds a snapshot before its
-    /// first write. The barrier releases the writers together so their windows
-    /// overlap; it waits before `begin`, because a write-intent transaction holds
-    /// the writer lock for its whole body.
     pub(crate) async fn read_then_write(
         factory: &SqlxUnitOfWorkFactory,
         path: String,
@@ -1242,7 +1175,6 @@ mod test_helpers {
         Ok(())
     }
 
-    /// Every failure the joined tasks reported, in completion order.
     pub(crate) async fn joined_failures(tasks: &mut JoinSet<Result<(), String>>) -> Vec<String> {
         let mut failures = Vec::new();
         while let Some(joined) = tasks.join_next().await {

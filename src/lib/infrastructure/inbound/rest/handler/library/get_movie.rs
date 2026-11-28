@@ -1,3 +1,5 @@
+//! The `get_movie` handler: fetch a film.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use tracing::warn;
@@ -9,11 +11,6 @@ use crate::infrastructure::inbound::rest::handler::library::MovieResponse;
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one film by its identifier.
-///
-/// A caller that may `View` a film reads it; the film is not owned and carries
-/// no visibility flag. The representation carries the film's genres and the
-/// video that backs it.
 #[utoipa::path(
     get,
     operation_id = "get_movie",
@@ -57,6 +54,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "A caller that may `View` a film reads it; the film is not owned and carries\nno visibility flag. The representation carries the film's genres and the\nvideo that backs it.",
     summary = "Fetch a film"
 )]
 pub(crate) async fn get_movie(
@@ -66,7 +64,7 @@ pub(crate) async fn get_movie(
     caller: AuthenticatedUser,
 ) -> Result<Response, ApiError> {
     let movie_id = movie_id_value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
+        // important: The malformed value and the parser detail never reach the log
         // (`OBS-003`); only the classification and its declared fields do
         // (`OBS-006`).
         warn!(

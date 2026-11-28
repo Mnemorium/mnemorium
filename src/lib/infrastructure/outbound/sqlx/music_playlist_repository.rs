@@ -1,3 +1,5 @@
+//! The SQLite `MusicPlaylist` repository adapter.
+
 use std::mem::take;
 
 use sqlx::{QueryBuilder, Sqlite, Transaction};
@@ -11,15 +13,11 @@ use super::model::MusicPlaylistRow;
 
 use super::query_filter::push_filter;
 
-/// Repository persisting music playlists and the recordings they sequence,
-/// backed by a `SQLite` transaction.
 pub(crate) struct SqlxMusicPlaylistRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxMusicPlaylistRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -113,8 +111,6 @@ impl MusicPlaylistRepository for SqlxMusicPlaylistRepository<'_> {
         .execute(&mut **self.transaction)
         .await?;
 
-        // `save` writes the whole aggregate: the stored track placements are
-        // replaced by the ones the caller holds.
         sqlx::query("DELETE FROM music_track WHERE music_playlist_id = ?")
             .bind(playlist.id())
             .execute(&mut **self.transaction)
@@ -210,7 +206,7 @@ impl MusicPlaylistRepository for SqlxMusicPlaylistRepository<'_> {
             );
         }
 
-        // A stable playlist order makes the caller's offset/limit pagination
+        // important: A stable playlist order makes the caller's offset/limit pagination
         // deterministic (`ListPlaylists` pages in memory), and the track index
         // fixes each playlist's play order.
         builder.push(" ORDER BY music_playlist.music_playlist_id, music_track.track_index");
@@ -267,8 +263,6 @@ impl MusicPlaylistRepository for SqlxMusicPlaylistRepository<'_> {
     }
 }
 
-/// Map a persisted playlist row and its hydrated tracks back to the domain
-/// model.
 fn domain_playlist(row: MusicPlaylistRow, tracks: Vec<MusicRecording>) -> MusicPlaylist {
     MusicPlaylist::new(
         row.music_playlist_id,
@@ -292,7 +286,6 @@ mod tests {
     use std::error::Error;
     use tracing_test::traced_test;
 
-    /// Build a domain playlist with no tracks.
     fn playlist(name: &str, user_id: i64, is_public: bool) -> MusicPlaylist {
         MusicPlaylist::new(
             0,
@@ -306,7 +299,6 @@ mod tests {
         )
     }
 
-    /// Re-read the playlist identified by `id`.
     async fn load(
         repository: &mut SqlxMusicPlaylistRepository<'_>,
         id: i64,
@@ -322,7 +314,6 @@ mod tests {
             .ok_or_else(|| "the playlist must still exist".into())
     }
 
-    /// Build a playlist placement of `recording_id` at `index`.
     fn track(recording_id: i64, index: u32) -> Result<MusicRecording, Box<dyn Error>> {
         Ok(MusicRecording::try_new(
             recording_id,
@@ -475,7 +466,6 @@ mod tests {
         Ok(())
     }
 
-    /// Build a playlist carrying `cover_image_id` and no track.
     fn covered_playlist(name: &str, user_id: i64, cover_image_id: i64) -> MusicPlaylist {
         MusicPlaylist::new(
             0,
@@ -705,7 +695,6 @@ mod tests {
     async fn seeding_rejects_a_playlist_track_index_above_the_u32_range()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the schema itself must reject the row, without relaxing the
-        // check the repository read-side guard is probed against elsewhere.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         seed_one_recording(&mut transaction, 30, "So What").await?;
@@ -731,7 +720,6 @@ mod tests {
     #[tokio::test]
     async fn seeding_rejects_a_track_placed_in_both_containers() -> Result<(), Box<dyn Error>> {
         // Arrange: the recording, the album medium and the playlist all exist,
-        // so only the one-container check can reject the row.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         seed_one_recording(&mut transaction, 30, "So What").await?;
@@ -748,9 +736,6 @@ mod tests {
         .map_err(RepositoryError::from);
 
         // Assert: chk_music_track_one_container, isolated from
-        // uq_music_track_medium_track_index (40, 1),
-        // uq_music_track_playlist_track_index and
-        // uq_music_track_playlist_recording, each of which is free here.
         assert!(
             matches!(result, Err(RepositoryError::DataIntegrityViolation)),
             "a track placed in both containers must be rejected: {result:?}"
@@ -761,7 +746,6 @@ mod tests {
     #[tokio::test]
     async fn seeding_rejects_a_track_placed_in_neither_container() -> Result<(), Box<dyn Error>> {
         // Arrange: both container columns are NULL and every other constraint
-        // is satisfied, so only the one-container check can reject the row.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         seed_one_recording(&mut transaction, 30, "So What").await?;
@@ -776,8 +760,6 @@ mod tests {
         .map_err(RepositoryError::from);
 
         // Assert: chk_music_track_one_container. No partial unique
-        // index applies because each is restricted to rows where its container
-        // column is set.
         assert!(
             matches!(result, Err(RepositoryError::DataIntegrityViolation)),
             "a track placed in no container must be rejected: {result:?}"
@@ -943,7 +925,7 @@ mod tests {
         seed_one_recording(&mut transaction, 30, "First").await?;
         let mut repository = SqlxMusicPlaylistRepository::new(&mut transaction);
         let created = repository.create(playlist("Mix", 1, false)).await?;
-        // The domain rejects a duplicate on `add_track`, so the aggregate is
+        // important: The domain rejects a duplicate on `add_track`, so the aggregate is
         // built directly to reach the adapter's unique key.
         let duplicate = MusicPlaylist::new(
             created.id(),

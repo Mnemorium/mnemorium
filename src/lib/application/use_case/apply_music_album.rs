@@ -1,3 +1,5 @@
+//! The `ApplyMusicAlbum` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -17,22 +19,16 @@ use crate::domain::port::{
     UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// The genre an applied album carries when the provider reports none.
 const DEFAULT_GENRE: &str = "UNKNOWN";
 
-/// The index of the single digital medium an apply materialises.
 const DIGITAL_MEDIUM_INDEX: u8 = 1;
 
-/// Use case implementation for applying external metadata to a music album.
 pub(crate) struct ApplyMusicAlbum<F, P> {
-    /// Configured provider, absent when music identification is unavailable.
     metadata_provider: Option<Arc<P>>,
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: MusicMetadataProvider> ApplyMusicAlbum<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, metadata_provider: Option<Arc<P>>) -> Self {
         Self {
@@ -265,7 +261,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -297,17 +292,13 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory and
-    /// provider.
     type UseCase = ApplyMusicAlbum<TestFactory, MockMusicMetadataProvider>;
 
-    /// The reference every test resolves.
     #[fixture]
     fn reference() -> ExternalRef {
         ExternalRef::new(ProviderId::MusicBrainz, "release-group".to_owned())
     }
 
-    /// Build a Library test harness whose resource load is the given double.
     fn harness_with_resources(
         users: MockUserRepository,
         albums: MockMusicAlbumRepository,
@@ -322,7 +313,6 @@ mod tests {
         GalleryFactoryHarness::new(unit_of_work)
     }
 
-    /// The album metadata a provider reports, with one compact disc.
     fn album_metadata(mediums: Vec<MediumSummary>) -> MusicMetadata {
         MusicMetadata::Album {
             artwork: None,
@@ -1461,7 +1451,6 @@ mod tests {
     async fn apply_music_album_rejects_a_placement_naming_a_medium_it_does_not_create()
     -> Result<(), Box<dyn Error>> {
         // Arrange: a single-CD release materialises one digital medium, so a
-        // placement at medium 2 names a medium the apply never creates.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: NumericID|

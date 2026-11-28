@@ -1,3 +1,5 @@
+//! The SQLite `MimeType` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::MimeType;
@@ -5,14 +7,11 @@ use crate::domain::port::{MimeTypeFilter, MimeTypeRepository, RepositoryError};
 
 use super::query_filter::push_filter;
 
-/// Repository querying mime types, backed by a `SQLite` transaction.
 pub(crate) struct SqlxMimeTypeRepository<'transaction> {
-    /// Transaction the repository reads from.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxMimeTypeRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
