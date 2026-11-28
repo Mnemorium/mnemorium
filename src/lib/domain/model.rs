@@ -1,81 +1,44 @@
-/// The action catalog domain model.
+//! The domain model types.
+
 mod action;
-/// The artwork domain model.
 mod artwork;
-/// The asset domain model.
 mod asset;
-/// The asset scope domain model.
 mod asset_scope;
-/// The audio domain model.
 mod audio;
-/// The configuration domain model.
 mod configuration;
-/// The credential domain model.
 mod credential;
-/// The episode domain model.
 mod episode;
-/// The external reference domain model.
 mod external_ref;
-/// The file domain model.
 mod file;
-/// The gallery domain model.
 mod gallery;
-/// The gallery item domain model.
 mod gallery_item;
-/// The genre domain model.
 mod genre;
-/// The grant domain model.
 mod grant;
-/// The image domain model.
 mod image;
-/// The instance state domain model.
 mod instance_state;
-/// The integrity hash domain model.
 mod integrity_hash;
-/// The media metadata domain model.
 mod media_metadata;
-/// The media query domain model.
 mod media_query;
-/// The mime type domain model.
 mod mime_type;
-/// The movie domain model.
 mod movie;
-/// The music album domain model.
 mod music_album;
-/// The music candidate domain model.
 mod music_candidate;
-/// The music group domain model.
 mod music_group;
-/// The music medium domain model.
 mod music_medium;
-/// The music metadata domain model.
 mod music_metadata;
-/// The music playlist domain model.
 mod music_playlist;
-/// The music query domain model.
 mod music_query;
-/// The music recording domain model.
 mod music_recording;
 mod partial_configuration;
-/// The principal domain model.
 mod principal;
-/// The resource-graph domain model.
 mod resource;
-/// The resource-role domain model.
 mod role;
-/// The season domain model.
 mod season;
-/// The series domain model.
 mod series;
-/// The Root Admin setup-grant domain model.
 mod setup_grant;
-/// The upload domain model.
 mod upload;
-/// The user domain model.
 mod user;
-/// The video domain model.
 mod video;
-/// The video candidate domain model.
 mod video_candidate;
 
 pub(crate) use self::action::Action;

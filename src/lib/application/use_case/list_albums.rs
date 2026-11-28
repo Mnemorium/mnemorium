@@ -1,3 +1,5 @@
+//! The `ListAlbums` use case.
+
 use crate::application::authorization::allows_many;
 use std::collections::HashMap;
 use std::future::Future;
@@ -15,14 +17,11 @@ use crate::domain::port::{
     UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for listing the music albums the caller may see.
 pub(crate) struct ListAlbums<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListAlbums<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -71,8 +70,6 @@ where
                     .await
                     .map_err(|error| ListAlbumsError::Unknown(error.into()))?;
 
-                // One batched read decides the whole collection: resolving a
-                // row at a time made the decision cost scale with the library.
                 let addresses: Vec<ResourceRef> = albums
                     .iter()
                     .map(|album| ResourceRef::new(ResourceKind::MusicAlbum, album.id()))
@@ -100,7 +97,7 @@ where
                     .skip(offset)
                     .take(command.limit().unwrap_or(usize::MAX))
                     .collect();
-                // Count the tracks of the page's albums only: hydrating every
+                // important: Count the tracks of the page's albums only: hydrating every
                 // album's mediums and recordings is what made a 20-row page cost
                 // five joins over the whole collection.
                 let page_ids: Vec<NumericID> = visible_page.iter().map(MusicAlbum::id).collect();
@@ -160,7 +157,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -181,10 +177,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = ListAlbums<TestFactory>;
 
-    /// Build the summary a listing reads first: `album` without its mediums.
     fn summary_album(album_id: i64) -> Result<MusicAlbum, Box<dyn Error>> {
         Ok(MusicAlbum::try_new(
             album_id,
@@ -199,7 +193,6 @@ mod tests {
         )?)
     }
 
-    /// Build one album holding no medium, named `name`.
     fn empty_album(album_id: i64, name: &str) -> Result<MusicAlbum, Box<dyn Error>> {
         Ok(MusicAlbum::try_new(
             album_id,

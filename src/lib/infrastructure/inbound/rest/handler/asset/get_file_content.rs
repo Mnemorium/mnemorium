@@ -1,3 +1,5 @@
+//! The `get_file_content` handler: read the content of a stored file.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method};
 use axum::response::Response;
@@ -16,13 +18,6 @@ use crate::infrastructure::inbound::rest::{
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 use axum::http::header;
 
-/// Read the bytes of a stored file.
-///
-/// The request is authenticated and the file's `Download` action is decided
-/// before any byte is read. An asset the caller cannot discover answers
-/// `404 Not Found`; a discoverable one whose action refuses answers `403
-/// Forbidden`; neither reads content. The response is an attachment naming the
-/// file's original name when a typed media row stores one.
 #[utoipa::path(
     get,
     operation_id = "get_file_content",
@@ -114,6 +109,7 @@ use axum::http::header;
     security(
         ("bearer_auth" = [])
     ),
+    description = "The request is authenticated and the file's `Download` action is decided\nbefore any byte is read. An asset the caller cannot discover answers\n`404 Not Found`; a discoverable one whose action refuses answers `403\nForbidden`; neither reads content. The response is an attachment naming the\nfile's original name when a typed media row stores one.",
     summary = "Read the content of a stored file"
 )]
 pub(crate) async fn get_file_content(

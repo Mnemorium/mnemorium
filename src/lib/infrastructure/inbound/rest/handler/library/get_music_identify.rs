@@ -1,3 +1,5 @@
+//! The `identify_music` handler: search the configured music metadata provider.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -14,67 +16,46 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLinks, hal_json};
 
-/// Evidence a caller knows about the music work it wants identified.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct IdentifyMusicQuery {
-    /// Group the caller knows, when any.
     pub group: Option<String>,
-    /// Kind of work to search for: `album`, `release` or `recording`.
     #[param(inline)]
     pub kind: MusicKindRequest,
-    /// Title to search for; never empty.
     #[param(min_length = 1)]
     pub title: String,
-    /// Release or first-release year, when the caller knows one.
     #[param(maximum = 4_294_967_295u64)]
     pub year: Option<u64>,
 }
 
-/// One candidate the provider reported, shaped by the kind of work it denotes.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "One candidate the provider reported, shaped by the kind of work it denotes."
+)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[non_exhaustive]
 enum MusicCandidateResponse {
-    /// The abstract album, independent of any one edition.
     Album {
-        /// Group the provider reports, when it reports one.
         group: Option<String>,
-        /// Opaque reference the provider issued for the album.
         reference: MusicReferenceResponse,
-        /// Title the provider reports.
         title: String,
-        /// Release or first-release year, when the provider reports one.
         year: Option<u32>,
     },
-    /// One performance, independent of the release it appears on.
     Recording {
-        /// Group the provider reports, when it reports one.
         group: Option<String>,
-        /// Opaque reference the provider issued for the recording.
         reference: MusicReferenceResponse,
-        /// Title the provider reports.
         title: String,
-        /// Release or first-release year, when the provider reports one.
         year: Option<u32>,
     },
-    /// One edition of an album.
     Release {
-        /// Reference to the album the release belongs to, when reported.
         album: Option<MusicReferenceResponse>,
-        /// Group the provider reports, when it reports one.
         group: Option<String>,
-        /// Mediums of the release, in the provider's order.
         mediums: Vec<MusicMediumResponse>,
-        /// Opaque reference the provider issued for the release.
         reference: MusicReferenceResponse,
-        /// Status the provider reports, when it reports a mappable one.
         status: Option<String>,
-        /// Title the provider reports.
         title: String,
-        /// Release year, when the provider reports one.
         year: Option<u32>,
     },
 }
@@ -125,26 +106,19 @@ impl From<&MusicCandidate> for MusicCandidateResponse {
     }
 }
 
-/// Candidates the configured provider reported, in its order.
-///
-/// `available` tells a configured provider apart from no provider at all: an
-/// empty `items` list is a search that ran and found nothing, while
-/// `available: false` is a surface the server cannot offer. The `self` link
-/// addresses the search view the representation reports.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "Candidates the configured provider reported, in its order.\n\n`available` tells a configured provider apart from no provider at all: an\nempty `items` list is a search that ran and found nothing, while\n`available: false` is a surface the server cannot offer. The `self` link\naddresses the search view the representation reports."
+)]
 #[non_exhaustive]
 struct MusicCandidateListResponse {
-    /// Whether a music metadata provider is configured.
     pub available: bool,
-    /// Candidates the provider reported, in its order.
     pub items: Vec<MusicCandidateResponse>,
-    /// Link to the search view the representation reports.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
 }
 
 impl MusicCandidateListResponse {
-    /// Build the representation of a completed search over `href`.
     #[must_use]
     pub(crate) fn new(href: &str, candidates: &[MusicCandidate]) -> Self {
         Self {
@@ -157,7 +131,6 @@ impl MusicCandidateListResponse {
         }
     }
 
-    /// Build the representation of a surface with no configured provider.
     #[must_use]
     pub(crate) fn unavailable(href: &str) -> Self {
         Self {
@@ -168,12 +141,6 @@ impl MusicCandidateListResponse {
     }
 }
 
-/// Search the configured music metadata provider.
-///
-/// The route is a read of the provider, not of the catalogue: it is guarded by
-/// `ViewMetadata` on the catalogue, returns the provider's candidates in its order and never
-/// ranks them. With no provider configured it answers an `available: false`
-/// document, which a client tells apart from a search that found nothing.
 #[utoipa::path(
     get,
     operation_id = "identify_music",
@@ -221,6 +188,7 @@ impl MusicCandidateListResponse {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The route is a read of the provider, not of the catalogue: it is guarded by\n`ViewMetadata` on the catalogue, returns the provider's candidates in its order and never\nranks them. With no provider configured it answers an `available: false`\ndocument, which a client tells apart from a search that found nothing.",
     summary = "Search the configured music metadata provider"
 )]
 pub(crate) async fn get_music_identify(
@@ -255,8 +223,6 @@ pub(crate) async fn get_music_identify(
         );
         ApiError::UnprocessableEntity("the title must not be empty".to_owned())
     })?;
-    // The representation is the answer to the search view, so its `self` link
-    // addresses the surface rather than repeating the caller's filters.
     let href = "/api/v1/library/music/identify";
 
     let result = state

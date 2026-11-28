@@ -1,3 +1,5 @@
+//! The Argon2 password hasher.
+
 use std::future::{Future, ready};
 
 use argon2::password_hash::{
@@ -8,7 +10,6 @@ use tracing::error;
 
 use crate::domain::port::{PasswordHasher, PasswordHasherError};
 
-/// Map a `password_hash` engine error to the port error.
 impl From<PasswordHashError> for PasswordHasherError {
     fn from(err: PasswordHashError) -> Self {
         let (kind, mapped) = match err {
@@ -41,15 +42,11 @@ impl From<PasswordHashError> for PasswordHasherError {
     }
 }
 
-/// Password hasher backed by the Argon2 algorithm.
 pub(crate) struct Argon2PasswordHasher {
-    /// Site-wide secret mixed into every password hash as a pepper.
     pepper: Vec<u8>,
 }
 
 impl Argon2PasswordHasher {
-    /// Build an Argon2 engine bound to this hasher's pepper, using the
-    /// recommended default parameters.
     fn engine(&self) -> Result<Argon2<'_>, PasswordHasherError> {
         Argon2::new_with_secret(
             &self.pepper,
@@ -61,7 +58,6 @@ impl Argon2PasswordHasher {
         .map_err(PasswordHasherError::from)
     }
 
-    /// Create a new hasher that mixes `pepper` into every password hash.
     #[must_use]
     pub(crate) fn new(pepper: Vec<u8>) -> Self {
         Self { pepper }

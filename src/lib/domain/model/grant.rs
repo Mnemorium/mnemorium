@@ -1,21 +1,19 @@
+//! The `Grant` model.
+
 use super::action::Action;
 use super::principal::Principal;
 use super::role::ResourceRole;
 use super::user::Role;
 use crate::domain::NumericID;
 
-/// Effect of a grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub(crate) enum GrantEffect {
-    /// The role's actions are permitted.
     Allow,
-    /// The role's actions are refused, and a deny wins over every allow.
     Deny,
 }
 
 impl GrantEffect {
-    /// Render the effect as its stored representation (`ALLOW`).
     #[must_use]
     pub(crate) fn as_wire(self) -> &'static str {
         match self {
@@ -24,7 +22,6 @@ impl GrantEffect {
         }
     }
 
-    /// Parse an effect from its stored representation (`ALLOW`).
     #[must_use]
     pub(crate) fn from_wire(value: &str) -> Option<Self> {
         match value {
@@ -35,52 +32,31 @@ impl GrantEffect {
     }
 }
 
-/// Kind of child a `CreateChild` grant permits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub(crate) enum ChildKind {
-    /// The grant permits an Admin account; root-only and never stored.
     Admin,
-    /// The grant permits every child kind.
     All,
-    /// An audio asset.
     Audio,
-    /// An episode.
     Episode,
-    /// A stored file.
     File,
-    /// A gallery.
     Gallery,
-    /// A gallery item.
     GalleryItem,
-    /// An image asset.
     Image,
-    /// A film.
     Movie,
-    /// A music album.
     MusicAlbum,
-    /// A music group.
     MusicGroup,
-    /// A music medium.
     MusicMedium,
-    /// A music playlist.
     MusicPlaylist,
-    /// A music recording.
     MusicRecording,
-    /// A season.
     Season,
-    /// A show.
     Series,
-    /// An upload session.
     Upload,
-    /// A user account.
     User,
-    /// A video asset.
     Video,
 }
 
 impl ChildKind {
-    /// Render the kind as its stored representation (`ALL`).
     #[must_use]
     pub(crate) fn as_wire(self) -> &'static str {
         match self {
@@ -106,13 +82,11 @@ impl ChildKind {
         }
     }
 
-    /// Return whether the grant covers a request for `requested`.
     #[must_use]
     pub(crate) fn covers(self, requested: Self) -> bool {
         self == Self::All || self == requested
     }
 
-    /// Parse a child kind from its stored representation (`ALL`).
     #[must_use]
     pub(crate) fn from_wire(value: &str) -> Option<Self> {
         Some(match value {
@@ -140,40 +114,28 @@ impl ChildKind {
     }
 }
 
-/// Error returned when constructing or validating a grant.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum GrantError {
-    /// `ChildKind::Admin` is root-only and is never stored as a grant.
     #[error("an Admin child is not grantable")]
     AdminNotGrantable,
-    /// `Owner` is implicit from ownership and is not a user grant.
     #[error("the owner role is not grantable to a user")]
     OwnerNotGrantable,
-    /// The grant names the root, which holds no stored grant.
     #[error("the root holds no stored grant")]
     RootNotStorable,
 }
 
-/// One stored permission record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Grant {
-    /// Kind of child the grant permits when its role includes `CreateChild`.
     child_kind: ChildKind,
-    /// Whether the grant allows or denies its role's actions.
     effect: GrantEffect,
-    /// Surrogate identifier of the stored row; `0` before it is stored.
     id: NumericID,
-    /// The subject the grant applies to.
     principal: Principal,
-    /// Identifier of the addressed resource.
     resource_id: NumericID,
-    /// The resource role the grant carries.
     role: ResourceRole,
 }
 
 impl Grant {
-    /// Return whether the grant applies to `caller`.
     #[must_use]
     pub(crate) fn applies_to(&self, caller_id: NumericID, caller_role: Role) -> bool {
         match self.principal {
@@ -183,19 +145,16 @@ impl Grant {
         }
     }
 
-    /// Return the kind of child the grant permits.
     #[must_use]
     pub(crate) fn child_kind(&self) -> ChildKind {
         self.child_kind
     }
 
-    /// Return whether the grant allows or denies its role's actions.
     #[must_use]
     pub(crate) fn effect(&self) -> GrantEffect {
         self.effect
     }
 
-    /// Initialise a stored grant from its persisted columns.
     #[must_use]
     pub(crate) fn from_stored(
         grant_id: NumericID,
@@ -215,17 +174,11 @@ impl Grant {
         }
     }
 
-    /// Return the surrogate identifier of the stored grant.
-    ///
-    /// `0` marks a grant that has not been stored yet.
     #[must_use]
     pub(crate) fn id(&self) -> NumericID {
         self.id
     }
 
-    /// Return whether the grant applies to `action` for `child_kind`.
-    ///
-    /// The child kind matters only when the role includes `CreateChild`.
     #[must_use]
     pub(crate) fn matches(&self, action: Action, child_kind: Option<ChildKind>) -> bool {
         if !self.role.includes(action) {
@@ -238,25 +191,21 @@ impl Grant {
         self.child_kind.covers(requested)
     }
 
-    /// Return the subject the grant applies to.
     #[must_use]
     pub(crate) fn principal(&self) -> Principal {
         self.principal
     }
 
-    /// Return the identifier of the addressed resource.
     #[must_use]
     pub(crate) fn resource_id(&self) -> NumericID {
         self.resource_id
     }
 
-    /// Return the resource role the grant carries.
     #[must_use]
     pub(crate) fn role(&self) -> ResourceRole {
         self.role
     }
 
-    /// Construct a grant, applying the storable-principal rules.
     pub(crate) fn try_new(
         principal: Principal,
         resource_id: NumericID,

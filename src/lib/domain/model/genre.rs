@@ -1,71 +1,39 @@
-/// A category the shared genre vocabulary recognizes.
-///
-/// The vocabulary is closed: an adapter maps every provider's spelling of an
-/// equivalent genre to one of these values and drops a term it cannot map, so
-/// the canonical response never carries a genre outside this enum.
+//! The `Genre` model.
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) enum Genre {
-    /// Action.
     Action,
-    /// Adventure.
     Adventure,
-    /// Animation.
     Animation,
-    /// Biography.
     Biography,
-    /// Comedy.
     Comedy,
-    /// Crime.
     Crime,
-    /// Documentary.
     Documentary,
-    /// Drama.
     Drama,
-    /// Family.
     Family,
-    /// Fantasy.
     Fantasy,
-    /// Film noir.
     FilmNoir,
-    /// Game show.
     GameShow,
-    /// History.
     History,
-    /// Horror.
     Horror,
-    /// Music.
     Music,
-    /// Musical.
     Musical,
-    /// Mystery.
     Mystery,
-    /// News.
     News,
-    /// Reality television.
     RealityTv,
-    /// Romance.
     Romance,
-    /// Science fiction.
     ScienceFiction,
-    /// Short film.
     Short,
-    /// Sport.
     Sport,
-    /// Talk show.
     TalkShow,
-    /// Thriller.
     Thriller,
-    /// Television movie.
     TvMovie,
-    /// War.
     War,
-    /// Western.
     Western,
 }
 
 impl Genre {
-    /// Return the canonical, uppercase identifier of the genre.
     #[must_use]
     pub(crate) fn as_str(self) -> &'static str {
         match self {
@@ -100,13 +68,6 @@ impl Genre {
         }
     }
 
-    /// Map a provider's genre name onto the vocabulary.
-    ///
-    /// Normalization is structural first — case-fold, replace every run of
-    /// non-alphanumeric characters with one space, trim — and only then does the
-    /// small alias table map the remaining synonyms (`sci fi` and
-    /// `science fiction` both resolve to [`Genre::ScienceFiction`]). A term the
-    /// vocabulary does not contain is absent, never guessed.
     #[must_use]
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         let folded = name.to_lowercase();

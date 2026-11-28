@@ -12,11 +12,9 @@ use tokio::task::spawn_blocking;
 
 use crate::domain::port::{ContentTypeSniffer, ContentTypeSnifferError};
 
-/// Content-type sniffer backed by `infer`'s magic-number signatures.
 pub(crate) struct InferContentTypeSniffer;
 
 impl InferContentTypeSniffer {
-    /// Create a new sniffer.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self
@@ -36,7 +34,7 @@ impl ContentTypeSniffer for InferContentTypeSniffer {
     ) -> impl Future<Output = Result<Option<String>, ContentTypeSnifferError>> + Send {
         let owned = path.to_path_buf();
         async move {
-            // Reading the header is blocking I/O. It runs on the blocking pool
+            // important: Reading the header is blocking I/O. It runs on the blocking pool
             // like the media-source walk, so a slow mount cannot occupy a
             // runtime worker while a request is in flight.
             let read = spawn_blocking(move || infer::get_from_path(&owned))
@@ -44,7 +42,7 @@ impl ContentTypeSniffer for InferContentTypeSniffer {
                 .map_err(|error| ContentTypeSnifferError::Unknown(error.into()))?;
             match read {
                 Ok(found) => Ok(found.map(|kind| kind.mime_type().to_owned())),
-                // A file that vanished, cannot be read, or is not a regular
+                // important: A file that vanished, cannot be read, or is not a regular
                 // file is unknown content rather than a dependency fault: the
                 // caller skips it and keeps walking.
                 Err(error)
@@ -69,7 +67,6 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::tempdir;
 
-    /// Write `bytes` into `dir/name` and return the path.
     fn fixture(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
         let path = dir.join(name);
         fs::write(&path, bytes)?;
@@ -178,8 +175,6 @@ mod tests {
         let tmp = tempdir()?;
         let path = fixture(tmp.path(), "private.png", b"\x89PNG\r\n\x1a\n\x00\x00")?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000))?;
-        // A privileged test process can still read the file, so there is no
-        // permission boundary to assert.
         if fs::read(&path).is_ok() {
             return Ok(());
         }

@@ -1,3 +1,5 @@
+//! The random secret generator.
+
 use std::future::{Future, ready};
 
 use rand::rngs::ChaCha20Rng;
@@ -5,11 +7,9 @@ use rand::{Rng as _, SeedableRng as _};
 
 use crate::domain::port::{SecretGenerator, SecretGeneratorError};
 
-/// Secret generator producing random bytes from a `ChaCha20` RNG.
 pub(crate) struct ChaChaSecretGenerator;
 
 impl ChaChaSecretGenerator {
-    /// Create a new secret generator.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self

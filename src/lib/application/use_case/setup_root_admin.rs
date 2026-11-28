@@ -1,3 +1,5 @@
+//! The `SetupRootAdmin` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -15,23 +17,16 @@ use crate::domain::port::{
 };
 use crate::domain::service::{PasswordPolicy, SetupTokenDeriver};
 
-/// Use case implementation for exchanging the setup token for the Root Admin
-/// credential.
 pub(crate) struct SetupRootAdmin<F, H, L: ?Sized> {
-    /// Hasher for user passwords.
     password_hasher: Arc<H>,
-    /// Instance pepper the setup token is derived from.
     pepper: String,
-    /// Process-wide setup-attempt limiter.
     setup_attempt_limiter: Arc<L>,
-    /// Factory opening the unit of work wrapping the exchange.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, H: PasswordHasher, L: SetupAttemptLimiter + ?Sized>
     SetupRootAdmin<F, H, L>
 {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -157,8 +152,6 @@ where
                         })?;
                 }
 
-                // The consume is last, so a failed write above leaves the grant
-                // usable and a lost race cannot leave a live token.
                 let consumed = unit_of_work
                     .setup_grants()
                     .consume(now)
@@ -195,7 +188,6 @@ where
                             "rejected a setup attempt"
                         );
                     }
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -223,13 +215,9 @@ mod tests {
 
     type UseCase = SetupRootAdmin<TestFactory, MockPasswordHasher, MockSetupAttemptLimiter>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

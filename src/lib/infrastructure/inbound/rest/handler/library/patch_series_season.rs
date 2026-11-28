@@ -1,3 +1,5 @@
+//! The `patch_series_season` handler: update a show season.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -13,26 +15,20 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Payload to update a show season partially.
-///
-/// An absent field keeps its value; a `null` clears the name or cover. The
-/// season's episodes are never part of the payload.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to update a show season partially.\n\nAn absent field keeps its value; a `null` clears the name or cover. The\nseason's episodes are never part of the payload."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchSeriesSeasonRequest {
-    /// Identifier of the image holding the season's artwork; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<NumericID>, nullable = true)]
     pub cover_image_id: FieldUpdate<NumericID>,
-    /// Name of the season; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<String>, nullable = true)]
     pub name: FieldUpdate<String>,
 }
 
-/// Update a show season partially.
-///
-/// Updating a season requires `View` and then `EditMetadata` on its show.
 #[utoipa::path(
     patch,
     operation_id = "patch_series_season",
@@ -108,6 +104,7 @@ pub(crate) struct PatchSeriesSeasonRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Updating a season requires `View` and then `EditMetadata` on its show.",
     summary = "Update a show season"
 )]
 pub(crate) async fn patch_series_season(

@@ -1,12 +1,9 @@
-/// The user context endpoints.
+//! The `user` handler module: its routes and the representations shared by its handlers.
+
 mod delete_user;
-/// The user context endpoints.
 mod get_me;
-/// The user context endpoints.
 mod get_user;
-/// The user context endpoints.
 mod get_user_list;
-/// The user context endpoints.
 mod patch_user;
 
 use axum::middleware;
@@ -23,25 +20,19 @@ use crate::infrastructure::inbound::rest::middleware::authenticate;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, SelfLinks};
 use crate::infrastructure::outbound::jwt::JwtTokenProvider;
 
-/// User returned by a successful lookup.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "User returned by a successful lookup.")]
 #[non_exhaustive]
 pub(crate) struct GetUserResponse {
-    /// Email address of the user, when one was provided.
     #[schema(format = "email")]
     pub email: Option<String>,
-    /// Unique identifier of the user.
     pub id: NumericID,
-    /// Link to the user resource itself.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// Role of the user.
     pub role: Role,
-    /// Username of the user.
     pub username: String,
 }
 
-/// Map the fetched-user response onto its HTTP representation.
 impl From<GetUserResponseData> for GetUserResponse {
     fn from(response: GetUserResponseData) -> Self {
         Self {
@@ -54,21 +45,13 @@ impl From<GetUserResponseData> for GetUserResponse {
     }
 }
 
-/// Canonical URI reference of the user resource identified by `id`.
-///
-/// Shared by the user representations and the registration response so the
-/// `_links.self` target and the `Location` header cannot drift (`REQ-API-004`).
 #[must_use]
 pub(crate) fn user_self_href(id: NumericID) -> String {
     format!("/api/v1/user/{id}")
 }
 
-/// Parse a user identifier from a path segment.
 pub(crate) fn parse_user_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
-        // (`OBS-003`); only the classification and its declared fields do
-        // (`OBS-006`).
         warn!(
             target: "security",
             event = "input_validation_failed",
@@ -80,10 +63,6 @@ pub(crate) fn parse_user_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Register the routes of the User bounded context.
-///
-/// The handlers carry their own paths, so this only groups them; protection is
-/// applied by [`user_routes`].
 pub(crate) fn user_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_me::get_me))
@@ -95,9 +74,6 @@ pub(crate) fn user_router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_user_list::get_user_list))
 }
 
-/// Routes of the user bounded context.
-///
-/// Every route requires an authenticated caller.
 pub(crate) fn user_routes(state: &AppState) -> OpenApiRouter<()> {
     user_router()
         .route_layer(middleware::from_fn_with_state(

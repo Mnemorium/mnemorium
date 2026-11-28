@@ -1,40 +1,23 @@
-/// Maximum number of characters allowed in a resource name.
+//! The `NamePolicy` domain service.
+
 pub(crate) const MAX_NAME_LENGTH: usize = 100;
 
-/// Error returned when validating a name against the name policy.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum NamePolicyError {
-    /// The name is empty or made only of whitespace.
     #[error("name must not be empty")]
     Empty,
-    /// The name begins or ends with whitespace.
     #[error("name must not begin or end with whitespace")]
     SurroundingWhitespace,
-    /// The name is longer than [`MAX_NAME_LENGTH`] characters.
     #[error("name must be at most {MAX_NAME_LENGTH} characters long")]
     TooLong,
 }
 
-/// Domain service enforcing the name policy shared by named Library resources.
-///
-/// The policy validates; it never repairs. A value that breaks a rule is
-/// rejected, and a value that satisfies every rule is stored exactly as
-/// submitted — surrounding whitespace is rejected, never trimmed, and interior
-/// whitespace stays part of the name.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct NamePolicy;
 
 impl NamePolicy {
-    /// Validate `name`, returning it unchanged.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`NamePolicyError::Empty`] when `name` is empty or made only of
-    /// whitespace, [`NamePolicyError::SurroundingWhitespace`] when it begins or
-    /// ends with whitespace, and [`NamePolicyError::TooLong`] when it is longer
-    /// than [`MAX_NAME_LENGTH`] characters.
     pub(crate) fn validate(name: String) -> Result<String, NamePolicyError> {
         if name.trim().is_empty() {
             return Err(NamePolicyError::Empty);

@@ -1,3 +1,5 @@
+//! The filesystem file-storage adapter.
+
 use std::future::Future;
 use std::io::{Error, ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -13,28 +15,12 @@ use crate::domain::port::{
 };
 use crate::infrastructure::outbound::sha2::Sha2ContentHasher;
 
-/// Size of the buffer used to stream a file, in bytes.
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 
-/// File storage storing uploaded content on the local filesystem.
-///
-/// The adapter performs raw filesystem I/O on the paths it is given; it holds no
-/// layout knowledge and no long-lived adapter. The media-library layout lives in
-/// the application layer.
 #[derive(Debug, Default)]
 pub(crate) struct FileSystemStorage;
 
 impl FileSystemStorage {
-    /// Map an I/O error onto a storage error.
-    ///
-    /// A missing entity is never mapped here: the operations for which absence
-    /// is a valid outcome handle `NotFound` themselves and return a value.
-    ///
-    /// The outbound adapter owns the failure log (`OBS-002`): it emits the
-    /// catalogued `port_fault` with the error's stable `kind` and the port
-    /// `operation` before mapping, so a caller logs nothing (`OBS-003`,
-    /// `OBS-006`). Only the classification is logged, never the `io::Error`
-    /// Classify a promotion whose source or destination component is missing.
     async fn classify_missing_promotion(
         &self,
         staged: &Path,
@@ -49,7 +35,7 @@ impl FileSystemStorage {
                     operation = "promote",
                     "an outbound dependency failed"
                 );
-                // The destination directory is the operator's mount: its
+                // important: The destination directory is the operator's mount: its
                 // absence makes the library unavailable, not the storage
                 // operation faulty, so the completion can answer `503`.
                 Err(StorageError::Unavailable)
@@ -58,7 +44,6 @@ impl FileSystemStorage {
         }
     }
 
-    /// `Debug` or a path.
     fn map_io_error(err: Error, operation: &str) -> StorageError {
         let kind = err.kind();
         error!(
@@ -75,13 +60,11 @@ impl FileSystemStorage {
         }
     }
 
-    /// Create a new file system storage.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self
     }
 
-    /// Read the promoted content's size and modification instant.
     async fn promoted_metadata(path: &Path) -> Result<PromotedFile, StorageError> {
         let metadata = fs::metadata(path)
             .await
@@ -148,7 +131,7 @@ impl FileStorage for FileSystemStorage {
         let owned_path = path.to_path_buf();
 
         async move {
-            // The row was just inserted with an identifier unique among live
+            // important: The row was just inserted with an identifier unique among live
             // rows, so a file that already exists here is a leftover from an
             // interrupted begin. Reclaim it and retry once instead of failing,
             // so the leftover cannot wedge this identifier.
@@ -222,8 +205,6 @@ impl FileStorage for FileSystemStorage {
     ) -> impl Future<Output = Result<Option<IntegrityHash<DIGEST_HEX_LENGTH>>, StorageError>> + Send
     {
         let owned_path = path.to_path_buf();
-        // The stateless hasher is built here, at the point of use, and never
-        // stored by the long-lived storage adapter.
         let mut session = Sha2ContentHasher.hasher();
 
         async move {
@@ -241,7 +222,7 @@ impl FileStorage for FileSystemStorage {
                 if read == 0 {
                     break;
                 }
-                // The read length can never exceed the buffer, so this guard is
+                // important: The read length can never exceed the buffer, so this guard is
                 // unreachable; if it ever fires it is an adapter fault the
                 // outbound layer owns, logged once as the catalogued
                 // `port_fault` with only its stable `kind` (`OBS-002`,
@@ -350,7 +331,7 @@ impl FileStorage for FileSystemStorage {
         async move {
             match fs::rename(&owned_staged, &owned_final).await {
                 Ok(()) => Self::promoted_metadata(&owned_final).await.map(Some),
-                // The staging area and the library root can live on different
+                // important: The staging area and the library root can live on different
                 // filesystems (the root is the operator's mount, the staging
                 // area is the container's writable layer), so a rename cannot
                 // cross the boundary. Copy the bytes and drop the staging copy
@@ -359,8 +340,6 @@ impl FileStorage for FileSystemStorage {
                 Err(err) if err.kind() == ErrorKind::CrossesDevices => {
                     match fs::copy(&owned_staged, &owned_final).await {
                         Ok(_bytes) => {
-                            // The bytes are promoted; a staging copy that cannot
-                            // be removed is left for the reaper.
                             let _removed = fs::remove_file(&owned_staged).await;
                             Self::promoted_metadata(&owned_final).await.map(Some)
                         }
@@ -370,11 +349,6 @@ impl FileStorage for FileSystemStorage {
                         Err(copy_err) => Err(Self::map_io_error(copy_err, "promote")),
                     }
                 }
-                // `rename` reports `NotFound` both when the source is missing
-                // and when a component of the destination path is missing.
-                // Probe the source to tell the two apart: only a staged file
-                // that is genuinely absent is a value, whereas a missing
-                // destination directory is a layout failure, not absence.
                 Err(err) if err.kind() == ErrorKind::NotFound => {
                     self.classify_missing_promotion(&owned_staged).await
                 }
@@ -401,7 +375,6 @@ impl FileStorage for FileSystemStorage {
     }
 }
 
-/// Open `path` as a new write-only file, failing when it already exists.
 async fn open_new(path: &Path) -> Result<fs::File, Error> {
     fs::OpenOptions::new()
         .create_new(true)
@@ -574,7 +547,6 @@ mod tests {
         Ok(())
     }
 
-    /// Read every byte of `reader` into a vector.
     async fn read_all(mut reader: FileReader) -> Vec<u8> {
         let mut bytes = Vec::new();
         let _read = reader.read_to_end(&mut bytes).await;
@@ -788,7 +760,6 @@ mod tests {
     #[traced_test]
     async fn delete_upload_file_failure_logs_a_port_fault() -> Result<(), Box<dyn Error>> {
         // Arrange: a directory cannot be removed by `remove_file`, so the failure
-        // branch maps the I/O error and emits the catalogued fault.
         let tmp = tempdir()?;
         let storage = FileSystemStorage::new();
         let directory = tmp.path().join("files");
@@ -830,11 +801,8 @@ mod tests {
         use std::os::unix::fs::MetadataExt as _;
 
         // Arrange: the staging area and the library root on different devices,
-        // as they are when the root is a bind mount.
         let staged_dir = tempdir()?;
         let final_dir = Builder::new().tempdir_in("/dev/shm")?;
-        // On a host where both live on one device the rename path runs instead;
-        // the promotion still succeeds, and the assertions hold either way.
         let _devices = (
             staged_dir.path().metadata()?.dev(),
             final_dir.path().metadata()?.dev(),
@@ -852,7 +820,6 @@ mod tests {
             .ok_or("the file should have been promoted")?;
 
         // Assert: the bytes crossed the boundary, the staging copy is gone,
-        // and the promoted metadata describes the final file.
         assert_eq!(promoted.size_bytes, 4);
         assert_eq!(fs::read(&final_path).await?, b"1234");
         assert!(!staged.exists());
@@ -893,8 +860,6 @@ mod tests {
         let storage = FileSystemStorage::new();
         let staged = tmp.path().join("uploads").join("42");
         let final_path = tmp.path().join("files").join("42_clip.mp4");
-        // The destination directory exists, so the only missing component is
-        // the staged file itself.
         storage.create_directory(&tmp.path().join("files")).await?;
 
         // Act
@@ -924,7 +889,6 @@ mod tests {
         let result = storage.promote(&staged, &final_path).await;
 
         // Assert: a missing destination is the operator's mount being absent,
-        // which makes the library unavailable rather than the storage faulty.
         assert!(matches!(result, Err(StorageError::Unavailable)));
         assert!(
             staged.is_file(),

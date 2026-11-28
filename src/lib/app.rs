@@ -1,3 +1,5 @@
+//! The composition root: configuration, adapters, use cases, router and lifecycle.
+
 use std::future::pending;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -42,14 +44,8 @@ use crate::infrastructure::use_case_factory::{
 };
 use crate::infrastructure::{LoginAttemptLimit, SetupAttemptLimit};
 
-/// Run the Mnemorium server until a shutdown signal arrives.
-///
-/// # Errors
-///
-/// Returns an error when the instance identity, the configuration, the
-/// datastore or the logging subscriber cannot be established.
 pub async fn run() -> anyhow::Result<()> {
-    // Identity first: it is existential, and a datastore without identity must
+    // important: Identity first: it is existential, and a datastore without identity must
     // fail rather than silently regenerate the key material.
     let loaded_state = LoadState::new(
         Arc::new(FileInstanceStateStore::new(PathBuf::from(STATE_PATH))),
@@ -64,7 +60,6 @@ pub async fn run() -> anyhow::Result<()> {
     let jwt_secret_generated = loaded_state.jwt_secret_generated();
     let instance_state = Arc::new(loaded_state.state().clone());
 
-    // Configuration is derivable and datastore-free, so it resolves next.
     let load_configuration = Arc::new(LoadConfiguration::new(
         Arc::new(FileConfigurationSource::new()),
         Arc::new(EnvConfigurationSource::new()),
@@ -75,7 +70,7 @@ pub async fn run() -> anyhow::Result<()> {
 
     let _log_guard = setup(configuration.logging())?;
 
-    // The lifecycle events are emitted here, after `setup`, so they
+    // important: The lifecycle events are emitted here, after `setup`, so they
     // reach a sink (`OBS-006`); identity creation happens before configuration
     // because logging settings are themselves configuration.
     if instance_state_created {
@@ -190,7 +185,7 @@ pub async fn run() -> anyhow::Result<()> {
             Arc::clone(&configuration),
         ));
 
-    // The seed applies only when the configuration names a profile: a boot
+    // important: The seed applies only when the configuration names a profile: a boot
     // that names none starts unseeded (`REQ-CONFIGURATION-001`).
     #[cfg(feature = "test-seed")]
     apply(
@@ -222,7 +217,7 @@ pub async fn run() -> anyhow::Result<()> {
         Arc::clone(&probe_permits),
     ));
 
-    // The reaper reads its interval once, at startup (`STY-RUST-073`), and the
+    // important: The reaper reads its interval once, at startup (`STY-RUST-073`), and the
     // factory each tick for the live batch size.
     let upload_reap_interval =
         Duration::from_secs(configuration.asset().upload().reap_interval_seconds());
@@ -239,7 +234,7 @@ pub async fn run() -> anyhow::Result<()> {
 
     let app = handler::setup_routes(&state, &login_rate_limiter);
 
-    // The library ingest starts only after the router is built, so readiness
+    // important: The library ingest starts only after the router is built, so readiness
     // never waits for a large library. The scan and the observer both drain on
     // the shutdown signal below.
     let media_ingest = Arc::new(
@@ -251,7 +246,7 @@ pub async fn run() -> anyhow::Result<()> {
         .start(),
     );
 
-    // The upload reaper starts with the server and never delays readiness: its
+    // important: The upload reaper starts with the server and never delays readiness: its
     // first pass runs after one full interval.
     let upload_reaper =
         Arc::new(UploadReaperRunner::new(reaper_factory, upload_reap_interval).start());
@@ -264,7 +259,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
     });
 
-    // Server startup, readiness and shutdown are lifecycle events (`OBS-006`):
+    // important: Server startup, readiness and shutdown are lifecycle events (`OBS-006`):
     // the catalog declares them at `info` with fields `component` and `outcome`.
     info!(
         target: "security",
@@ -318,7 +313,7 @@ pub async fn run() -> anyhow::Result<()> {
                     outcome = "draining",
                     "shutdown signal received; draining in-flight requests"
                 );
-                // Stop the background drivers before axum drains, so neither a
+                // important: Stop the background drivers before axum drains, so neither a
                 // scan, an observer nor a reaping pass outlives the process.
                 media_ingest_signal.shutdown();
                 upload_reaper_signal.shutdown();

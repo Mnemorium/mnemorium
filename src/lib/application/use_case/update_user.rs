@@ -1,3 +1,5 @@
+//! The `UpdateUser` use case.
+
 use crate::application::authorization::authorize;
 use std::future::Future;
 use std::pin::Pin;
@@ -15,14 +17,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{UsernamePolicy, UsernamePolicyError};
 
-/// Use case implementation for updating the profile of a user.
 pub(crate) struct UpdateUser<F> {
-    /// Factory opening the unit of work wrapping the update.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> UpdateUser<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -74,16 +73,12 @@ where
                     .next()
                     .ok_or(UpdateUserError::NoSuchUser)?;
 
-                // The root maintains its own email; its username and role stay
-                // fixed, and no other caller may touch it (`REQ-USER-021`).
                 if user.id() == 0 {
                     let changes_identity = command.role().is_some() || command.username().is_some();
                     if caller.id() != 0 || changes_identity {
                         return Err(UpdateUserError::TargetNotModifiable);
                     }
                 }
-                // Only the root administers Admin accounts; a non-root Admin
-                // may still update its own profile (`REQ-USER-021`).
                 if user.role() == Role::Admin && !caller.is_root_admin() && caller.id() != user.id()
                 {
                     return Err(UpdateUserError::TargetNotModifiable);
@@ -170,8 +165,6 @@ where
                         .await
                         .map_err(|error| match error {
                             RepositoryError::AlreadyExist => UpdateUserError::UserAlreadyExists,
-                            // Every other variant maps to `Unknown`; naming them
-                            // keeps a new port variant a compile error here.
                             RepositoryError::Conflict
                             | RepositoryError::DataIntegrityViolation
                             | RepositoryError::ConcurrencyConflict
@@ -207,7 +200,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -229,13 +221,9 @@ mod tests {
 
     type UseCase = UpdateUser<TestFactory>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

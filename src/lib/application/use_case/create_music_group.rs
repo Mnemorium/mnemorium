@@ -1,3 +1,5 @@
+//! The `CreateMusicGroup` use case.
+
 use crate::application::authorization::authorize;
 use crate::application::cover_is_viewable;
 use crate::domain::model::ChildKind;
@@ -19,14 +21,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// Use case implementation for creating a music group.
 pub(crate) struct CreateMusicGroup<F> {
-    /// Factory opening the unit of work wrapping the creation.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> CreateMusicGroup<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -140,14 +139,10 @@ where
                     .create(group)
                     .await
                     .map_err(|error| match error {
-                        // A concurrent insert won the race for the unique name
-                        // (`STY-RUST-014`).
                         RepositoryError::AlreadyExist => CreateMusicGroupError::NameAlreadyExists,
                         RepositoryError::Conflict | RepositoryError::DataIntegrityViolation => {
                             CreateMusicGroupError::InvalidCover
                         }
-                        // Every other variant maps to `Unknown`; naming them
-                        // keeps a new port variant a compile error here.
                         RepositoryError::ConcurrencyConflict
                         | RepositoryError::OperationFailed
                         | RepositoryError::Timeout
@@ -182,7 +177,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -204,10 +198,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = CreateMusicGroup<TestFactory>;
 
-    /// Build a group named `name` with an optional cover.
     fn group(
         id: NumericID,
         name: &str,
@@ -450,7 +442,6 @@ mod tests {
     async fn create_music_group_unknown_cover_returns_invalid_cover() -> Result<(), Box<dyn Error>>
     {
         // Arrange: the named identifier resolves to no image, so the cover rule
-        // refuses before the repository is reached.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: NumericID|

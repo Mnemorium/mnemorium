@@ -1,3 +1,5 @@
+//! The `put_upload_chunk` handler: upload one chunk.
+
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
@@ -17,11 +19,8 @@ use crate::infrastructure::inbound::rest::{
     AllowMethods, ApiError, AppState, ChunkBody, ErrorBody, HAL_CONTENT_TYPE,
 };
 
-/// Number of raw bytes a content digest carries: two hexadecimal characters
-/// encode one byte.
 const DIGEST_BYTES: usize = DIGEST_HEX_LENGTH >> 1;
 
-/// Map a write-upload-chunk error to its API error.
 impl From<WriteUploadChunkError> for ApiError {
     fn from(err: WriteUploadChunkError) -> Self {
         match err {
@@ -41,15 +40,6 @@ impl From<WriteUploadChunkError> for ApiError {
     }
 }
 
-/// Store one chunk of an upload session.
-///
-/// The request body carries the raw bytes of the chunk. The `Content-Range`
-/// header declares the inclusive byte range as `bytes {start}-{end}/{total}` and
-/// the `Content-Digest` header carries the SHA-256 digest of the body as an RFC
-/// 9530 Byte Sequence, `sha-256=:<base64>:`. The chunk's `start` is validated
-/// against the chunk size persisted when the session began, not the current
-/// configuration. The chunk is idempotent: re-uploading it with the same digest
-/// succeeds without changing the stored content.
 #[utoipa::path(
     put,
     operation_id = "put_upload_chunk",
@@ -138,6 +128,7 @@ impl From<WriteUploadChunkError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The request body carries the raw bytes of the chunk. The `Content-Range`\nheader declares the inclusive byte range as `bytes {start}-{end}/{total}` and\nthe `Content-Digest` header carries the SHA-256 digest of the body as an RFC\n9530 Byte Sequence, `sha-256=:<base64>:`. The chunk's `start` is validated\nagainst the chunk size persisted when the session began, not the current\nconfiguration. The chunk is idempotent: re-uploading it with the same digest\nsucceeds without changing the stored content.",
     summary = "Upload one chunk"
 )]
 pub(crate) async fn put_upload_chunk(
@@ -148,7 +139,7 @@ pub(crate) async fn put_upload_chunk(
     headers: HeaderMap,
     raw_body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    // Resolve the extractor result first: an oversized body must produce the
+    // important: Resolve the extractor result first: an oversized body must produce the
     // `413` and its catalogued `limit_exceeded` event regardless of the path
     // parameters or headers, which fail independently (`OBS-006`, `REQ-API-011`).
     let body = raw_body.map_err(ApiError::from)?;

@@ -1,36 +1,21 @@
-/// The cancel-upload endpoint.
+//! The `asset` handler module: its routes and the representations shared by its handlers.
+
 mod delete_upload;
-/// The get-audio endpoint.
 mod get_audio;
-/// The get-audio content endpoint.
 mod get_audio_content;
-/// The get-audio file alias endpoint.
 mod get_audio_file;
-/// The get-file endpoint.
 mod get_file;
-/// The get-file content endpoint.
 mod get_file_content;
-/// The list-files endpoint.
 mod get_file_list;
-/// The get-image endpoint.
 mod get_image;
-/// The get-image content endpoint.
 mod get_image_content;
-/// The get-image file alias endpoint.
 mod get_image_file;
-/// The get-upload endpoint.
 mod get_upload;
-/// The get-video endpoint.
 mod get_video;
-/// The get-video content endpoint.
 mod get_video_content;
-/// The get-video file alias endpoint.
 mod get_video_file;
-/// The begin-upload endpoint.
 mod post_upload;
-/// The complete-upload endpoint.
 mod post_upload_complete;
-/// The store-chunk endpoint.
 mod put_upload_chunk;
 
 use std::borrow::Cow;
@@ -61,29 +46,21 @@ use crate::infrastructure::inbound::rest::middleware::authenticate;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, Link};
 use crate::infrastructure::outbound::jwt::JwtTokenProvider;
 
-/// Date format of the asset representations.
 const DATE_FORMAT: &str = "%Y-%m-%d";
 
-/// HAL links exposed by an upload-session representation.
-///
-/// The `self` link addresses the session itself; the templated `chunk` link
-/// lets clients discover where to store a chunk instead of building the URL
-/// from the identifiers; the `complete` link lets clients discover how to
-/// finish the session.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by an upload-session representation.\n\nThe `self` link addresses the session itself; the templated `chunk` link\nlets clients discover where to store a chunk instead of building the URL\nfrom the identifiers; the `complete` link lets clients discover how to\nfinish the session."
+)]
 #[non_exhaustive]
 pub(crate) struct UploadSessionLinks {
-    /// URI template for storing one chunk of the upload session.
     pub chunk: Link,
-    /// Link completing the upload session.
     pub complete: Link,
-    /// Link to the upload-session resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl UploadSessionLinks {
-    /// Build the links of the upload session identified by `upload_id`.
     #[must_use]
     pub(crate) fn for_upload(upload_id: NumericID) -> Self {
         Self {
@@ -96,31 +73,24 @@ impl UploadSessionLinks {
     }
 }
 
-/// State of an upload session returned by a successful lookup or chunk store.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "State of an upload session returned by a successful lookup or chunk store."
+)]
 #[non_exhaustive]
 pub(crate) struct UploadSessionResponse {
-    /// One character per chunk, `1` when received and `0` otherwise.
     #[schema(example = json!("110"))]
     pub bitmap: String,
-    /// Date and time at which the upload session expires, as RFC 3339 UTC.
     #[schema(format = "date-time", example = json!("2026-01-01T12:00:00Z"))]
     pub expires_at: String,
-    /// Unique identifier of the caller's file for the session digest, when one
-    /// exists.
     pub file_id: Option<NumericID>,
-    /// Whether the upload session has been finished.
     pub is_finished: bool,
-    /// Links to the upload session, its chunk endpoint and its completion.
     #[serde(rename = "_links")]
     pub links: UploadSessionLinks,
-    /// Total number of chunks the upload is split into.
     pub total_chunks: usize,
 }
 
 impl UploadSessionResponse {
-    /// Map the state of the upload session identified by `upload_id` onto its
-    /// HTTP representation.
     #[must_use]
     pub(crate) fn new(
         upload_id: NumericID,
@@ -141,74 +111,51 @@ impl UploadSessionResponse {
     }
 }
 
-/// HAL links exposed by a stored-file representation.
-///
-/// The `self` link addresses the file; `owner` names the account that owns it,
-/// and `image`, `audio` and `video` name the typed medium the file backs when
-/// one exists.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a stored-file representation.\n\nThe `self` link addresses the file; `owner` names the account that owns it,\nand `image`, `audio` and `video` name the typed medium the file backs when\none exists."
+)]
 #[non_exhaustive]
 pub(crate) struct FileLinks {
-    /// Link to the typed audio backed by the file, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio: Option<Link>,
-    /// Link to the file's playable content.
     pub content: Link,
-    /// Link to the typed image backed by the file, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<Link>,
-    /// Link to the account owning the file.
     pub owner: Link,
-    /// Link to the stored file itself.
     #[serde(rename = "self")]
     pub self_link: Link,
-    /// Link to the typed video backed by the file, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub video: Option<Link>,
 }
 
-/// Representation of a stored file.
-///
-/// The fetched file and a stored-file collection item are the same resource, so
-/// one representation serves both and `_links.self` of an item is the route
-/// `get_file` serves (`REQ-API-004`, `REQ-API-005`).
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "Representation of a stored file.\n\nThe fetched file and a stored-file collection item are the same resource, so\none representation serves both and `_links.self` of an item is the route\n`get_file` serves (`REQ-API-004`, `REQ-API-005`)."
+)]
 #[non_exhaustive]
 pub(crate) struct FileResponse {
-    /// Unique identifier of the stored file.
     pub id: NumericID,
-    /// Whether the file is marked public.
     pub is_public: bool,
-    /// Links to the file and the resources related to it.
     #[serde(rename = "_links")]
     pub links: FileLinks,
-    /// Media type of the file.
     #[schema(
         example = json!("image/png"),
         pattern = "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$"
     )]
     pub mime_type: String,
-    /// Instant at which the content was last modified, as RFC 3339 UTC.
     #[schema(format = "date-time", example = json!("2026-01-01T12:00:00Z"))]
     pub modified_at: String,
-    /// Origin of the file's bytes.
     #[schema(example = json!("UPLOADED"))]
     pub origin: String,
-    /// Path of the file relative to the library root.
     #[schema(example = json!("12_cover.png"))]
     pub path: String,
-    /// Size of the file content, in bytes.
     pub size_bytes: i64,
-    /// Date at which the file was uploaded, as `YYYY-MM-DD`.
     #[schema(format = "date", example = json!("2026-01-01"))]
     pub uploaded_date: String,
 }
 
 impl FileResponse {
-    /// Map a fetched file onto its HTTP representation.
-    ///
-    /// The collection and the single-file read share that read model, so one
-    /// mapping keeps the two representations from drifting.
     #[must_use]
     pub(crate) fn from_response(response: &GetFileResponseData) -> Self {
         Self {
@@ -238,12 +185,6 @@ impl FileResponse {
     }
 }
 
-/// Raw bytes of a stored asset.
-///
-/// The content endpoints stream the stored file, so their body is raw bytes.
-/// Declared as a binary `String` so the `OpenAPI` schema describes what the
-/// wire carries instead of the JSON array of integers a bare `Vec<u8>` would
-/// produce. No value is ever constructed: the type only names the schema.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct AssetContent;
@@ -266,7 +207,6 @@ impl ToSchema for AssetContent {
     fn schemas(_schemas: &mut Vec<(String, RefOr<Schema>)>) {}
 }
 
-/// Map an asset-content error to its API error.
 impl From<GetAssetContentError> for ApiError {
     fn from(err: GetAssetContentError) -> Self {
         match err {
@@ -281,55 +221,40 @@ impl From<GetAssetContentError> for ApiError {
     }
 }
 
-/// Canonical URI reference of the upload session identified by `upload_id`.
-///
-/// Shared by the upload-session representations and the completion response so
-/// the `_links.self` target cannot drift (`REQ-API-004`).
 #[must_use]
 pub(crate) fn upload_self_href(upload_id: NumericID) -> String {
     format!("/api/v1/asset/upload/{upload_id}")
 }
 
-/// Canonical URI reference of the stored file identified by `file_id`.
 #[must_use]
 pub(crate) fn asset_file_href(file_id: NumericID) -> String {
     format!("/api/v1/asset/file/{file_id}")
 }
 
-/// Canonical URI reference of the typed image identified by `image_id`.
 #[must_use]
 pub(crate) fn asset_image_href(image_id: NumericID) -> String {
     format!("/api/v1/asset/image/{image_id}")
 }
 
-/// Canonical URI reference of the typed audio identified by `audio_id`.
 #[must_use]
 pub(crate) fn asset_audio_href(audio_id: NumericID) -> String {
     format!("/api/v1/asset/audio/{audio_id}")
 }
 
-/// Canonical URI reference of the typed video identified by `video_id`.
 #[must_use]
 pub(crate) fn asset_video_href(video_id: NumericID) -> String {
     format!("/api/v1/asset/video/{video_id}")
 }
 
-/// Compose the content link of the typed asset `kind` addressed by `id`.
 #[must_use]
 pub(crate) fn content_href(kind: &str, id: NumericID) -> Link {
     Link::new(&format!("/api/v1/asset/{kind}/{id}/content"))
 }
 
-/// Render `value` with the representation's date format.
 fn format_date(value: NaiveDate) -> String {
     value.format(DATE_FORMAT).to_string()
 }
 
-/// Build the content command from the request's caller and headers.
-///
-/// The authentication layer has already resolved the session caller; this only
-/// carries the range and conditional values into the use case, which owns their
-/// classification.
 pub(crate) fn content_command(
     caller_id: NumericID,
     target: AssetTarget,
@@ -358,12 +283,6 @@ pub(crate) fn content_command(
         )
 }
 
-/// Build the response carrying an authorized asset's bytes.
-///
-/// The body streams from the opened reader in bounded chunks; the headers name
-/// the range, the validators and the satisfiability of the request. A `HEAD`,
-/// `304` or `416` carries no reader, so only headers are written. A save
-/// surface's name reaches `Content-Disposition` with RFC 6266 encoding.
 pub(crate) fn asset_content_response(data: GetAssetContentResponse) -> Response {
     let outcome = data.outcome();
     let status = match outcome {
@@ -427,13 +346,6 @@ pub(crate) fn asset_content_response(data: GetAssetContentResponse) -> Response 
     response
 }
 
-/// Build the `Content-Disposition` value naming a saved file.
-///
-/// A name that a quoted string can carry is emitted as `filename=`; any other
-/// name — one carrying a quote, a separator, a control character or a
-/// non-ASCII character — is emitted as an RFC 5987 `filename*=` with a
-/// sanitized ASCII `filename=` fallback, so a CR/LF attempt can never start a
-/// header line.
 pub(crate) fn content_disposition(name: &str) -> HeaderValue {
     if name.is_empty() {
         return HeaderValue::from_static("attachment; filename=\"download\"");
@@ -450,7 +362,6 @@ pub(crate) fn content_disposition(name: &str) -> HeaderValue {
     .unwrap_or_else(|_error| HeaderValue::from_static("attachment"))
 }
 
-/// Return whether `name` can be written inside a quoted `filename=` value.
 fn is_plain(name: &str) -> bool {
     !name.is_empty()
         && name
@@ -458,7 +369,6 @@ fn is_plain(name: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || " ._-".contains(character))
 }
 
-/// Reduce a name to an ASCII fallback that can always be quoted.
 fn sanitized(name: &str) -> String {
     let fallback: String = name
         .chars()
@@ -477,7 +387,6 @@ fn sanitized(name: &str) -> String {
     }
 }
 
-/// Percent-encode a name for the RFC 5987 `filename*` parameter.
 fn rfc5987(name: &str) -> String {
     use std::fmt::Write as _;
     let mut encoded = String::new();
@@ -496,10 +405,6 @@ fn rfc5987(name: &str) -> String {
     encoded
 }
 
-/// Parse an asset identifier from a path segment.
-///
-/// The malformed value and the parser detail never reach the log (`OBS-003`);
-/// only the classification and its declared fields do (`OBS-006`).
 pub(crate) fn parse_asset_id(
     value: &str,
     field: &'static str,
@@ -517,17 +422,11 @@ pub(crate) fn parse_asset_id(
     })
 }
 
-/// Register the routes of the Asset bounded context.
-///
-/// The handlers carry their own paths, so this only groups them. The
-/// state-dependent chunk body limit is passed in because the `OpenAPI` document
-/// does not need it (`None`).
 #[cfg(feature = "api-docs")]
 pub(crate) fn asset_router(chunk_body_limit: Option<usize>) -> OpenApiRouter<AppState> {
     authenticated_asset_router(chunk_body_limit).merge(content_asset_router())
 }
 
-/// The authenticated routes of the Asset context.
 fn authenticated_asset_router(chunk_body_limit: Option<usize>) -> OpenApiRouter<AppState> {
     let chunk = chunk_body_limit.map_or_else(
         || OpenApiRouter::new().routes(routes!(put_upload_chunk::put_upload_chunk)),
@@ -554,7 +453,6 @@ fn authenticated_asset_router(chunk_body_limit: Option<usize>) -> OpenApiRouter<
         .routes(routes!(get_video_file::get_video_file))
 }
 
-/// The content routes, authenticated by the session token.
 fn content_asset_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_file_content::get_file_content))
@@ -563,11 +461,8 @@ fn content_asset_router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_video_content::get_video_content))
 }
 
-/// Routes of the asset bounded context.
-///
-/// Every route requires an authenticated caller.
 pub(crate) fn asset_routes(state: &AppState) -> OpenApiRouter<()> {
-    // The chunk endpoint receives a full chunk (up to `chunk_size_bytes`), which
+    // important: The chunk endpoint receives a full chunk (up to `chunk_size_bytes`), which
     // exceeds axum's 2 MiB default request body limit, so that route's limit is
     // raised to the configured chunk size; every other route keeps the default.
     // The limit is fixed when the router is built, so

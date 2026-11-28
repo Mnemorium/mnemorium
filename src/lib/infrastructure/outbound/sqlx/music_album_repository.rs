@@ -1,3 +1,5 @@
+//! The SQLite `MusicAlbum` repository adapter.
+
 use std::collections::HashMap;
 
 use sqlx::{QueryBuilder, Sqlite, Transaction};
@@ -15,27 +17,20 @@ use super::model::{MusicAlbumRow, MusicAlbumSummaryRow, MusicMediumTrackCountRow
 
 use super::query_filter::push_filter;
 
-/// Repository querying music albums, their mediums and the recordings they
-/// sequence, backed by a `SQLite` transaction.
 pub(crate) struct SqlxMusicAlbumRepository<'transaction> {
-    /// Transaction the repository reads from.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxMusicAlbumRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
     }
 }
 
-/// A medium being hydrated: its surrogate identifier, domain identity and the
-/// recordings read so far.
 type HydratedMedium = (NumericID, MediumIndex, Vec<MusicRecording>);
 
 impl SqlxMusicAlbumRepository<'_> {
-    /// Find the stored medium at `medium_index` of `album_id`.
     async fn album_medium(
         &mut self,
         album_id: NumericID,
@@ -58,10 +53,6 @@ impl SqlxMusicAlbumRepository<'_> {
         }))
     }
 
-    /// Remove every genre link of `album_id` and link `genre_ids` instead.
-    ///
-    /// The genre vocabulary is open, so a genre the catalogue does not know yet
-    /// is inserted before it is linked.
     async fn replace_genres(
         &mut self,
         album_id: NumericID,
@@ -72,8 +63,6 @@ impl SqlxMusicAlbumRepository<'_> {
             .execute(&mut **self.transaction)
             .await?;
         for genre_id in genre_ids {
-            // The genre table uppercases its identifier through a trigger, so the
-            // link is written in the stored vocabulary rather than the caller's.
             let stored_genre = genre_id.to_ascii_uppercase();
             sqlx::query("INSERT OR IGNORE INTO genre (genre_id) VALUES (?)")
                 .bind(&stored_genre)
@@ -88,7 +77,6 @@ impl SqlxMusicAlbumRepository<'_> {
         Ok(())
     }
 
-    /// Insert or retype the medium at `medium.index()` of `album_id`.
     async fn upsert_medium(
         &mut self,
         album_id: NumericID,
@@ -114,8 +102,6 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
         &mut self,
         album_ids: &[NumericID],
     ) -> Result<Vec<(NumericID, MediumIndex, u64)>, RepositoryError> {
-        // A page of albums is a handful of identifiers; an empty page is not
-        // worth a statement, and `IN ()` is not valid `SQLite`.
         if album_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -225,8 +211,6 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
 
         self.replace_genres(album.id(), album.genre_ids()).await?;
 
-        // `save` writes the whole aggregate: the stored medium and track
-        // collections are replaced by the ones the caller holds.
         sqlx::query("DELETE FROM music_medium WHERE music_album_id = ?")
             .bind(album.id())
             .execute(&mut **self.transaction)
@@ -307,8 +291,6 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
         .fetch_one(&mut **self.transaction)
         .await?;
 
-        // Removing the named recordings' previous medium placements first lets
-        // a recording move between mediums without colliding with itself.
         if !medium.tracks().is_empty() {
             let mut delete = QueryBuilder::<Sqlite>::new(
                 "DELETE FROM music_track
@@ -431,7 +413,7 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
             );
         }
 
-        // The album, its mediums and their recording occurrences make one
+        // important: The album, its mediums and their recording occurrences make one
         // aggregate read, so the order fixes both the medium collection order and
         // each medium's play order. A stable album identifier also makes the
         // caller's offset/limit pagination deterministic (`ListAlbums` pages in
@@ -445,7 +427,7 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
             .fetch_all(&mut **self.transaction)
             .await?;
 
-        // The rows repeat an album once per track and arrive ordered by album,
+        // important: The rows repeat an album once per track and arrive ordered by album,
         // then medium index, then track index, so one pass groups them without
         // re-sorting. The medium surrogate identifier keys the group; the domain
         // identity is the validated `MediumIndex`.
@@ -661,8 +643,6 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
             push_filter(&mut first, &mut builder, "music_album.name = ", name);
         }
         if let Some(audio_id) = filter.audio_id {
-            // The join constraint the hydrated read applies, expressed as a
-            // predicate so this projection stays medium-free.
             if first {
                 builder.push(" WHERE ");
             } else {
@@ -693,28 +673,16 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
     }
 }
 
-/// One recording together with the medium placement it holds, when it holds
-/// one.
 #[derive(Debug, sqlx::FromRow)]
 struct RecordingSearchRow {
-    /// Identifier of the backing audio.
     audio_id: NumericID,
-    /// Identifier of the backing file.
     file_id: NumericID,
-    /// ISRC code of the recording, when set.
     isrc_code: Option<String>,
-    /// Unique identifier of the recording.
     music_recording_id: NumericID,
-    /// Name of the recording, when set.
     name: Option<String>,
-    /// Medium-scoped track index, absent when the recording is not placed.
     track_index: Option<i64>,
 }
 
-/// Convert a stored summary row into the domain album, with no medium hydrated.
-///
-/// The album's own fields are validated exactly as the hydrated read validates
-/// them; the medium list stays empty until the caller counts the page.
 fn summary_album(row: &MusicAlbumSummaryRow) -> Result<MusicAlbum, RepositoryError> {
     MusicAlbum::try_new(
         row.music_album_id,
@@ -745,7 +713,6 @@ mod tests {
     use std::error::Error;
     use tracing_test::traced_test;
 
-    /// Search the albums the case seeded, excluding the seeded bucket (album 0).
     async fn search_seeded(
         repository: &mut SqlxMusicAlbumRepository<'_>,
         filter: &MusicAlbumFilter,
@@ -758,12 +725,10 @@ mod tests {
             .collect())
     }
 
-    /// The medium index of a recording expected to be placed in a medium.
     fn medium_index(recording: &MusicRecording) -> Option<u8> {
         recording.index().medium_index()
     }
 
-    /// Re-read the album identified by `id`.
     async fn load_album(
         repository: &mut SqlxMusicAlbumRepository<'_>,
         id: i64,
@@ -779,7 +744,6 @@ mod tests {
             .ok_or_else(|| "the album must still exist".into())
     }
 
-    /// Re-read the recording identified by `id`.
     async fn load_recording(
         repository: &mut SqlxMusicAlbumRepository<'_>,
         id: i64,
@@ -795,7 +759,6 @@ mod tests {
             .ok_or_else(|| "the recording must still exist".into())
     }
 
-    /// Rebuild `recording` placed at `track_index` of its medium.
     fn placed(
         recording: &MusicRecording,
         track_index: u8,
@@ -811,7 +774,6 @@ mod tests {
         )?)
     }
 
-    /// Rebuild `album` with `mediums` replacing its own medium collection.
     fn with_mediums(
         album: &MusicAlbum,
         mediums: Vec<MusicMedium>,
@@ -1294,7 +1256,6 @@ mod tests {
     async fn search_maps_a_stored_production_type_outside_the_list_to_none()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the check constraint admits only the known tokens, so the
-        // defensive mapping is probed by relaxing it for this seed.
         let mut transaction = begin_transaction().await?;
         sqlx::query("PRAGMA ignore_check_constraints = ON")
             .execute(&mut *transaction)
@@ -1376,7 +1337,6 @@ mod tests {
     #[traced_test]
     async fn search_rejects_an_unknown_stored_medium_type() -> Result<(), Box<dyn Error>> {
         // Arrange: the stored-type check admits only `CD`, so the defensive
-        // mapping is probed by relaxing it for this seed.
         let mut transaction = begin_transaction().await?;
         seed_album(&mut transaction, 1, "Mystery", None).await?;
         sqlx::query("PRAGMA ignore_check_constraints = ON")
@@ -1559,8 +1519,6 @@ mod tests {
     async fn search_rejects_a_recording_whose_stored_isrc_code_is_malformed()
     -> Result<(), Box<dyn Error>> {
         // Arrange: `music_recording.isrc_code` is `VARCHAR(12)` with only a
-        // uniqueness constraint, so the domain guard is probed by seeding a
-        // short code.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         seed_file_v2(&mut transaction, 10, 1, "a.mp3").await?;
@@ -1685,7 +1643,6 @@ mod tests {
     #[traced_test]
     async fn search_rejects_an_album_whose_stored_name_is_invalid() -> Result<(), Box<dyn Error>> {
         // Arrange: `music_album.name` has no non-empty check, so the domain
-        // guard is probed by seeding an empty name.
         let mut transaction = begin_transaction().await?;
         seed_album(&mut transaction, 1, "", None).await?;
         let mut repository = SqlxMusicAlbumRepository::new(&mut transaction);
@@ -1770,7 +1727,6 @@ mod tests {
     async fn search_maps_a_playlist_recording_with_a_playlist_index() -> Result<(), Box<dyn Error>>
     {
         // Arrange: the playlist placement is excluded from the album read, but
-        // its own index shape stays representable by the domain value.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         seed_file_v2(&mut transaction, 10, 1, "a.mp3").await?;

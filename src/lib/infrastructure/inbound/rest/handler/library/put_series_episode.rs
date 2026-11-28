@@ -1,3 +1,5 @@
+//! The `put_series_episode` handler: create or replace a season episode.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -14,11 +16,10 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create or replace a season episode.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create or replace a season episode.")]
 #[non_exhaustive]
 pub(crate) struct PutSeriesEpisodeRequest {
-    /// Date of the first airing, in `YYYY-MM-DD` form, when known.
     #[schema(
         format = "date",
         min_length = 10,
@@ -26,27 +27,17 @@ pub(crate) struct PutSeriesEpisodeRequest {
         example = "1991-04-08"
     )]
     pub air_date: Option<String>,
-    /// Name of the episode; must not begin or end with whitespace. The
-    /// submitted value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
         pattern = r"^[^\s\u0085](?:[\s\S]*[^\s\u0085])?$"
     )]
     pub name: String,
-    /// Plot of the episode, when known.
     pub plot: Option<String>,
-    /// Identifier of the video backing the episode.
     #[schema(example = 1)]
     pub video_id: NumericID,
 }
 
-/// Create or replace a season episode.
-///
-/// Writing an episode requires the `CreateChild` action on the show with the
-/// episode child kind. The write is idempotent by index: a free index creates
-/// the episode and an existing index replaces it, replacing its video when a
-/// different one is named.
 #[utoipa::path(
     put,
     operation_id = "put_series_episode",
@@ -132,6 +123,7 @@ pub(crate) struct PutSeriesEpisodeRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Writing an episode requires the `CreateChild` action on the show with the\nepisode child kind. The write is idempotent by index: a free index creates\nthe episode and an existing index replaces it, replacing its video when a\ndifferent one is named.",
     summary = "Create or replace a season episode"
 )]
 pub(crate) async fn put_series_episode(

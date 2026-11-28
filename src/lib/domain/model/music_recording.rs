@@ -1,38 +1,27 @@
+//! The `MusicRecording` model.
+
 use crate::domain::NumericID;
 
-/// Required length of `MusicRecording::isrc_code`.
 const ISRC_CODE_LENGTH: usize = 12;
 
-/// Error returned when initialising or updating a `MusicRecording`.
 #[derive(Debug, Clone, Copy, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum MusicRecordingError {
-    /// The `isrc_code` is not exactly [`ISRC_CODE_LENGTH`] characters long.
     #[error("isrc_code must be exactly {ISRC_CODE_LENGTH} characters long")]
     IsrcCodeWrongLength,
-    /// The `name` is empty.
     #[error("name must not be empty")]
     NameEmpty,
 }
 
-/// Placement of a recording within the container that sequences it.
-///
-/// A recording is one entity; a track is the placement of that recording in a
-/// medium or a playlist. The index is the placement's address within its
-/// container, so two occurrences of one recording are distinct values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) enum TrackIndex {
-    /// The recording is placed in an album medium, at this index.
     MediumIndex(u8),
-    /// The recording is placed in a playlist, at this index.
     PlaylistIndex(u32),
-    /// The recording holds no placement.
     Unplaced,
 }
 
 impl TrackIndex {
-    /// Return the medium index, when the placement is a medium placement.
     #[must_use]
     pub(crate) fn medium_index(self) -> Option<u8> {
         match self {
@@ -41,7 +30,6 @@ impl TrackIndex {
         }
     }
 
-    /// Return the playlist index, when the placement is a playlist placement.
     #[must_use]
     pub(crate) fn playlist_index(self) -> Option<u32> {
         match self {
@@ -51,74 +39,53 @@ impl TrackIndex {
     }
 }
 
-/// A music recording.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MusicRecording {
-    /// Identifier of the audio backing the recording.
     audio_id: NumericID,
-    /// Identifier of the file the backing audio references.
     file_id: NumericID,
-    /// Unique identifier of the recording.
     id: NumericID,
-    /// Placement of the recording within its container.
     index: TrackIndex,
-    /// ISRC code of the recording, when set.
     isrc_code: Option<String>,
-    /// Identifiers of the music groups associated with the recording, when set.
     music_group_ids: Option<Vec<NumericID>>,
-    /// Name of the recording, when set.
     name: Option<String>,
 }
 
 impl MusicRecording {
-    /// Return the identifier of the backing audio.
     #[must_use]
     pub(crate) fn audio_id(&self) -> NumericID {
         self.audio_id
     }
 
-    /// Return the identifier of the file the backing audio references.
     #[must_use]
     pub(crate) fn file_id(&self) -> NumericID {
         self.file_id
     }
 
-    /// Return the unique identifier.
     #[must_use]
     pub(crate) fn id(&self) -> NumericID {
         self.id
     }
 
-    /// Return the placement of the recording within its container.
     #[must_use]
     pub(crate) fn index(&self) -> TrackIndex {
         self.index
     }
 
-    /// Return the ISRC code, if any.
     #[must_use]
     pub(crate) fn isrc_code(&self) -> Option<&str> {
         self.isrc_code.as_deref()
     }
 
-    /// Return the identifiers of the associated music groups, if any.
     #[must_use]
     pub(crate) fn music_group_ids(&self) -> Option<&[NumericID]> {
         self.music_group_ids.as_deref()
     }
 
-    /// Return the name, if any.
     #[must_use]
     pub(crate) fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
-    /// Update the `isrc_code`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicRecordingError::IsrcCodeWrongLength`] when `isrc_code` is
-    /// not exactly [`ISRC_CODE_LENGTH`] characters long.
     pub(crate) fn set_isrc_code(
         &mut self,
         isrc_code: Option<String>,
@@ -127,23 +94,11 @@ impl MusicRecording {
         Ok(())
     }
 
-    /// Update the name.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicRecordingError::NameEmpty`] when `name` is empty.
     pub(crate) fn set_name(&mut self, name: Option<String>) -> Result<(), MusicRecordingError> {
         self.name = Self::validate_name(name)?;
         Ok(())
     }
 
-    /// Initialise a new `MusicRecording`, validating `name` and `isrc_code`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicRecordingError::NameEmpty`] when `name` is empty, and
-    /// [`MusicRecordingError::IsrcCodeWrongLength`] when `isrc_code` is not exactly
-    /// [`ISRC_CODE_LENGTH`] characters long.
     pub(crate) fn try_new(
         id: NumericID,
         name: Option<String>,
@@ -170,12 +125,6 @@ impl MusicRecording {
         })
     }
 
-    /// Validate `isrc_code`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicRecordingError::IsrcCodeWrongLength`] when `isrc_code` is
-    /// not exactly [`ISRC_CODE_LENGTH`] characters long.
     fn validate_isrc_code(
         isrc_code: Option<String>,
     ) -> Result<Option<String>, MusicRecordingError> {
@@ -191,11 +140,6 @@ impl MusicRecording {
         }
     }
 
-    /// Validate `name`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MusicRecordingError::NameEmpty`] when `name` is empty.
     fn validate_name(name: Option<String>) -> Result<Option<String>, MusicRecordingError> {
         match name {
             None => Ok(None),

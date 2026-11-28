@@ -1,3 +1,5 @@
+//! The `PutAlbumTrack` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ChildKind, ResourceKind, ResourceRef};
 use std::future::Future;
@@ -14,14 +16,11 @@ use crate::domain::port::{
     UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for placing a recording at a medium track address.
 pub(crate) struct PutAlbumTrack<F> {
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> PutAlbumTrack<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -197,7 +196,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -221,15 +219,12 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = PutAlbumTrack<TestFactory>;
 
-    /// The album holding one empty `CD` medium at index 1.
     fn album_with_medium(id: NumericID) -> Result<MusicAlbum, Box<dyn Error>> {
         sample_album(id, vec![MusicMedium::new(MediumIndex::Cd(1), Vec::new())])
     }
 
-    /// The recording every placement test moves, at `index`.
     fn recording_at(index: TrackIndex) -> Result<MusicRecording, Box<dyn Error>> {
         Ok(MusicRecording::try_new(
             5,
@@ -242,12 +237,10 @@ mod tests {
         )?)
     }
 
-    /// The recording every placement test moves, already placed at `index`.
     fn recording(index: u8) -> Result<MusicRecording, Box<dyn Error>> {
         recording_at(TrackIndex::MediumIndex(index))
     }
 
-    /// The album holding one `CD` medium with `recording_id` at `track_index`.
     fn album_with_recording(
         id: NumericID,
         recording_id: NumericID,

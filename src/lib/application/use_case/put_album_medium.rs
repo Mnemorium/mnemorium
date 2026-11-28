@@ -1,3 +1,5 @@
+//! The `PutAlbumMedium` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ChildKind, ResourceKind, ResourceRef};
 use std::future::Future;
@@ -16,14 +18,11 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Use case implementation for creating or retyping a music medium.
 pub(crate) struct PutAlbumMedium<F> {
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> PutAlbumMedium<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -174,7 +173,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -196,10 +194,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = PutAlbumMedium<TestFactory>;
 
-    /// The album with a `CD` medium at index 1.
     fn album_with_cd(id: NumericID) -> Result<MusicAlbum, Box<dyn Error>> {
         sample_album(id, vec![MusicMedium::new(MediumIndex::Cd(1), Vec::new())])
     }

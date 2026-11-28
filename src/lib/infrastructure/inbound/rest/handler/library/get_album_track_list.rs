@@ -1,3 +1,5 @@
+//! The `get_album_track_list` handler: list the tracks of a music album medium.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -10,11 +12,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLinks, hal_json};
 
-/// List the tracks of one medium of a music album.
-///
-/// Any authenticated caller may read a medium's tracks; the album is not owned
-/// and carries no visibility flag. The collection is returned in play order,
-/// ordered by ascending track index.
 #[utoipa::path(
     get,
     operation_id = "get_album_track_list",
@@ -65,6 +62,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLi
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may read a medium's tracks; the album is not owned\nand carries no visibility flag. The collection is returned in play order,\nordered by ascending track index.",
     summary = "List the tracks of a music album medium"
 )]
 pub(crate) async fn get_album_track_list(

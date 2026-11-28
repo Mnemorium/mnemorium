@@ -1,3 +1,5 @@
+//! The `ListGalleries` use case.
+
 use crate::application::authorization::allows_many;
 use std::collections::HashMap;
 use std::future::Future;
@@ -15,14 +17,11 @@ use crate::domain::port::{
     UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for listing the galleries the caller may see.
 pub(crate) struct ListGalleries<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListGalleries<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -75,8 +74,6 @@ where
                     })
                     .await
                     .map_err(|error| ListGalleriesError::Unknown(error.into()))?;
-                // One batched read decides the whole collection: resolving a
-                // row at a time made the decision cost scale with the library.
                 let addresses: Vec<ResourceRef> = galleries
                     .iter()
                     .map(|gallery| ResourceRef::new(ResourceKind::Gallery, gallery.id()))
@@ -104,7 +101,7 @@ where
                     .skip(offset)
                     .take(command.limit().unwrap_or(usize::MAX))
                     .collect();
-                // Count items for the page only: loading every gallery's items
+                // important: Count items for the page only: loading every gallery's items
                 // to count them is what made a 20-row page cost a join over the
                 // whole library.
                 let page_ids: Vec<NumericID> = visible_page.iter().map(Gallery::id).collect();
@@ -146,7 +143,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }

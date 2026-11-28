@@ -1,3 +1,5 @@
+//! The `ListUsers` use case.
+
 use crate::application::authorization::authorize;
 use std::future::Future;
 use std::pin::Pin;
@@ -14,14 +16,11 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Use case implementation for listing the users of the instance.
 pub(crate) struct ListUsers<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> ListUsers<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -112,7 +111,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -134,13 +132,9 @@ mod tests {
 
     type UseCase = ListUsers<TestFactory>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

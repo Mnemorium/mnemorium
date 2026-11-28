@@ -1,3 +1,5 @@
+//! The `get_user` handler: fetch a user by identifier.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,7 +10,6 @@ use crate::infrastructure::inbound::rest::handler::user::{GetUserResponse, parse
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Map a fetch-user error to its API error.
 impl From<GetUserError> for ApiError {
     fn from(err: GetUserError) -> Self {
         match err {
@@ -20,10 +21,6 @@ impl From<GetUserError> for ApiError {
     }
 }
 
-/// Fetch a user by its identifier.
-///
-/// Requires an `Admin` caller. Returns the profile — identifier, username,
-/// email and role — of the requested user.
 #[utoipa::path(
     get,
     operation_id = "get_user",
@@ -68,6 +65,7 @@ impl From<GetUserError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Requires an `Admin` caller. Returns the profile — identifier, username,\nemail and role — of the requested user.",
     summary = "Fetch a user by identifier"
 )]
 pub(crate) async fn get_user(

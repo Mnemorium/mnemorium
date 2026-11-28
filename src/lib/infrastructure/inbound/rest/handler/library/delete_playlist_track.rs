@@ -1,3 +1,5 @@
+//! The `delete_playlist_track` handler: remove one track of a music playlist.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -11,11 +13,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Remove one track from a music playlist.
-///
-/// Any caller who can read the playlist may remove a track. The remaining
-/// tracks keep their indices, leaving a gap. The shared recording and its media
-/// survive.
 #[utoipa::path(
     delete,
     operation_id = "delete_playlist_track",
@@ -64,6 +61,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any caller who can read the playlist may remove a track. The remaining\ntracks keep their indices, leaving a gap. The shared recording and its media\nsurvive.",
     summary = "Remove one track of a music playlist"
 )]
 pub(crate) async fn delete_playlist_track(

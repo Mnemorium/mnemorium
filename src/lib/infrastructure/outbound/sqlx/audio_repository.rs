@@ -1,3 +1,5 @@
+//! The SQLite `Audio` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::Audio;
@@ -7,14 +9,11 @@ use super::model::Audio as SqlxAudio;
 
 use super::query_filter::push_filter;
 
-/// Repository persisting audio rows, backed by a `SQLite` transaction.
 pub(crate) struct SqlxAudioRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxAudioRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -97,7 +96,6 @@ impl AudioRepository for SqlxAudioRepository<'_> {
     }
 }
 
-/// Map a persisted audio row back to the domain model.
 fn domain_audio(row: SqlxAudio) -> Result<Audio, RepositoryError> {
     Audio::try_new(
         row.audio_id,
@@ -120,7 +118,6 @@ mod tests {
     use rstest::rstest;
     use std::error::Error;
 
-    /// Build a domain audio row.
     fn audio(
         file_id: i64,
         bit_depth: Option<i64>,

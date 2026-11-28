@@ -1,3 +1,5 @@
+//! The `put_album_medium` handler: create or retype a music medium.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -13,36 +15,25 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// The medium types the API accepts.
-///
-/// A medium type is a closed vocabulary: a value outside it answers `422` and
-/// applies nothing. The handler still parses the raw wire value, so the
-/// rejection is the catalogue's `enum_validation_failed` event rather than a
-/// framework decode failure (`REQ-API-018`).
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "The medium types the API accepts.\n\nA medium type is a closed vocabulary: a value outside it answers `422` and\napplies nothing. The handler still parses the raw wire value, so the\nrejection is the catalogue's `enum_validation_failed` event rather than a\nframework decode failure (`REQ-API-018`)."
+)]
 #[serde(rename_all = "UPPERCASE")]
 pub(crate) enum MediumTypeRequest {
-    /// An audio CD medium.
     Cd,
-    /// A digital medium.
     Digital,
 }
 
-/// Payload to create or retype a music medium.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create or retype a music medium.")]
 #[non_exhaustive]
 pub(crate) struct PutAlbumMediumRequest {
-    /// Medium type (`CD` or `DIGITAL`).
     #[schema(value_type = MediumTypeRequest, example = "CD")]
     #[serde(rename = "type")]
     pub medium_type: String,
 }
 
-/// Create or retype a music medium.
-///
-/// Writing a medium requires `View` and then `CreateChild` for a music medium
-/// on the album. The write is idempotent by `(album, index)`: an existing
-/// medium keeps its tracks and changes type.
 #[utoipa::path(
     put,
     operation_id = "put_album_medium",
@@ -127,6 +118,7 @@ pub(crate) struct PutAlbumMediumRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Writing a medium requires `View` and then `CreateChild` for a music medium\non the album. The write is idempotent by `(album, index)`: an existing\nmedium keeps its tracks and changes type.",
     summary = "Create or retype a music medium"
 )]
 pub(crate) async fn put_album_medium(

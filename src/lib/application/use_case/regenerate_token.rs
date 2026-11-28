@@ -1,3 +1,5 @@
+//! The `RegenerateToken` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -12,16 +14,12 @@ use crate::domain::port::{
     UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for regenerating the caller's access token.
 pub(crate) struct RegenerateToken<F, P> {
-    /// Provider issuing and validating tokens.
     token_provider: Arc<P>,
-    /// Factory opening the unit of work wrapping the caller lookup.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: TokenProvider> RegenerateToken<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, token_provider: Arc<P>) -> Self {
         Self {
@@ -52,8 +50,6 @@ where
                 .map_err(|error| RegenerateTokenError::Unknown(error.into()))?;
 
             let result = async {
-                // The caller's account may have been deleted after the token
-                // was issued, so a valid token alone cannot mint a successor.
                 let user = unit_of_work
                     .users()
                     .search(&UserFilter {
@@ -90,7 +86,6 @@ where
                     Ok(token)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -114,13 +109,9 @@ mod tests {
 
     type UseCase = RegenerateToken<TestFactory, MockTokenProvider>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

@@ -1,3 +1,5 @@
+//! The Mnemorium server library.
+
 #![cfg_attr(
     test,
     allow(
@@ -12,14 +14,10 @@
 )]
 
 pub mod app;
-/// The application layer: use-case ports and their implementations.
 pub(crate) mod application;
-/// The domain layer: models, ports and services.
 pub(crate) mod domain;
-/// The infrastructure layer: inbound and outbound adapters.
 pub(crate) mod infrastructure;
 
-/// Fixtures shared by the in-crate test modules.
 #[cfg(test)]
 mod test_helpers {
     use std::error::Error;
@@ -61,88 +59,43 @@ mod test_helpers {
 
     use crate::infrastructure::inbound::rest::{ApiErrorMessage, AppState};
 
-    /// Digest of the content the asset fixtures persist.
     pub(crate) const DIGEST: &str =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    /// Size of every upload fixture chunk, in bytes.
     pub(crate) const CHUNK_SIZE: u64 = 4;
 
-    /// A password that satisfies the password policy.
-    ///
-    /// Use it when a test only needs a valid password: registering a user,
-    /// authenticating, or provisioning a credential. Tests whose subject is
-    /// password behaviour (policy validation, wrong-password rejection,
-    /// change-password, hashing, verification) keep an explicit password.
     pub(crate) const SECRET_PASSWORD: &str = "C0rrect!Horse";
 
-    /// JWT secret the test `AppState` fixtures are built with.
-    ///
-    /// The auth middleware builds its token provider from the instance
-    /// identity, so tests mint tokens with this value.
     pub(crate) const TEST_JWT_SECRET: &str =
         "0000000000000000000000000000000000000000000000000000000000000000";
 
-    /// Site pepper the test `AppState` fixtures are built with.
     pub(crate) const TEST_PEPPER: &str =
         "1111111111111111111111111111111111111111111111111111111111111111";
 
-    /// Fake unit of work wiring mocked repositories and recording its outcome.
-    ///
-    /// Its accessors return mutable views over the mocked repositories, which
-    /// is why `UnitOfWork` cannot be `mockall`-generated. `committed` and
-    /// `rolled_back` are shared with the test so it can assert the transaction
-    /// lifecycle after the use case has consumed the unit of work.
-    ///
-    /// One type serves every bounded context, and it implements `Default`: a
-    /// test builds one from `..TestUnitOfWork::default()` and names only the
-    /// repositories it stubs, so adding a repository to a context touches this
-    /// fixture alone.
     pub(crate) struct TestUnitOfWork {
-        /// Audio repository.
         pub audios: MockAudioRepository,
-        /// Set to force `commit` to fail.
         pub commit_fails: Arc<AtomicBool>,
-        /// Set when `commit` is called.
         pub committed: Arc<AtomicBool>,
-        /// Credential repository.
         pub credentials: MockCredentialRepository,
-        /// File repository.
         pub files: MockFileRepository,
-        /// Gallery repository.
         pub galleries: MockGalleryRepository,
-        /// Grant repository.
         pub grants: MockGrantRepository,
-        /// Image repository.
         pub images: MockImageRepository,
-        /// Mime type repository.
         pub mime_types: MockMimeTypeRepository,
-        /// Movie repository.
         pub movies: MockMovieRepository,
-        /// Music album repository.
         pub music_albums: MockMusicAlbumRepository,
-        /// Music group repository.
         pub music_groups: MockMusicGroupRepository,
-        /// Music playlist repository.
         pub music_playlists: MockMusicPlaylistRepository,
-        /// Resource repository.
         pub resources: MockResourceRepository,
-        /// Set when `rollback` is called.
         pub rolled_back: Arc<AtomicBool>,
-        /// Series repository.
         pub series: MockSeriesRepository,
-        /// Root Admin setup-grant repository.
         pub setup_grants: MockSetupGrantRepository,
-        /// Upload repository.
         pub uploads: MockUploadRepository,
-        /// User repository.
         pub users: MockUserRepository,
-        /// Video repository.
         pub videos: MockVideoRepository,
     }
 
     impl Default for TestUnitOfWork {
-        /// A unit of work holding a fresh mock per repository.
         fn default() -> Self {
             Self {
                 audios: MockAudioRepository::new(),
@@ -175,9 +128,6 @@ mod test_helpers {
                 })(),
                 images: (move || -> crate::domain::port::MockImageRepository {
                     let mut images = crate::domain::port::MockImageRepository::new();
-                    // A cover identifier resolves to one readable image unless
-                    // the test replaces this mock: a case whose subject is not
-                    // the cover rule must not stub the lookup to reach its own.
                     images.expect_search().returning(|filter| {
                         let id = filter.id.unwrap_or_default();
                         Box::pin(async move {
@@ -318,7 +268,6 @@ mod test_helpers {
     }
 
     impl TestUnitOfWork {
-        /// A unit of work whose user repository resolves any requested identifier.
         #[must_use]
         pub(crate) fn with_any_caller() -> Self {
             Self {
@@ -440,18 +389,13 @@ mod test_helpers {
         }
     }
 
-    /// Units of work handed out one per `begin` call.
     type UnitOfWorkQueue = Mutex<Vec<TestUnitOfWork>>;
 
-    /// Fake factory handing out a queue of prepared [`TestUnitOfWork`]s, one per
-    /// `begin` call, so retry loops can bind a unit of work per attempt.
     pub(crate) struct TestUnitOfWorkFactory {
-        /// Popped from the front by each `begin` call.
         pub unit_of_works: UnitOfWorkQueue,
     }
 
     impl TestUnitOfWorkFactory {
-        /// Hand out `unit_of_work` on the first `begin` call.
         #[must_use]
         pub(crate) fn new(unit_of_work: TestUow) -> Self {
             Self {
@@ -459,7 +403,6 @@ mod test_helpers {
             }
         }
 
-        /// Pop the next prepared unit of work, tolerating a poisoned lock.
         fn take(&self) -> Option<TestUnitOfWork> {
             match self.unit_of_works.lock() {
                 Ok(mut guard) if !guard.is_empty() => Some(guard.remove(0)),
@@ -483,35 +426,23 @@ mod test_helpers {
             ready(self.take().ok_or(UnitOfWorkError::OperationFailed))
         }
 
-        /// The double issues no SQL, so the intent changes nothing: both
-        /// openers pop the same prepared unit of work, and a write-intent call
-        /// consumes no extra queue entry.
         fn begin_write(&self) -> impl Future<Output = Result<Self::Uow, UnitOfWorkError>> + Send {
             self.begin()
         }
     }
 
-    /// The mocked unit of work shared by every fixture.
     pub(crate) type TestUow = TestUnitOfWork;
 
-    /// Factory whose unit of work is wired to the `mockall` repository mocks.
     pub(crate) type TestFactory = TestUnitOfWorkFactory;
 
-    /// The Asset fixture produced by [`AssetFactoryHarness::new`].
     pub(crate) struct AssetFactoryHarness {
-        /// Set to force `commit` to fail.
         pub commit_fails: Arc<AtomicBool>,
-        /// Set when the unit of work is committed.
         pub committed: Arc<AtomicBool>,
-        /// The factory handed to the use case under test.
         pub factory: Arc<TestFactory>,
-        /// Set when the unit of work is rolled back.
         pub rolled_back: Arc<AtomicBool>,
     }
 
     impl AssetFactoryHarness {
-        /// Wrap an Asset `unit_of_work` in a factory, sharing its
-        /// transaction-lifecycle flags.
         #[must_use]
         pub(crate) fn new(unit_of_work: TestUow) -> Self {
             let committed = Arc::clone(&unit_of_work.committed);
@@ -526,21 +457,14 @@ mod test_helpers {
         }
     }
 
-    /// The Library fixture produced by [`GalleryFactoryHarness::new`].
     pub(crate) struct GalleryFactoryHarness {
-        /// Set to force `commit` to fail.
         pub commit_fails: Arc<AtomicBool>,
-        /// Set when the unit of work is committed.
         pub committed: Arc<AtomicBool>,
-        /// The factory handed to the use case under test.
         pub factory: Arc<TestFactory>,
-        /// Set when the unit of work is rolled back.
         pub rolled_back: Arc<AtomicBool>,
     }
 
     impl GalleryFactoryHarness {
-        /// Wrap a Library `unit_of_work` in a factory, sharing its
-        /// transaction-lifecycle flags.
         #[must_use]
         pub(crate) fn new(unit_of_work: TestUow) -> Self {
             let committed = Arc::clone(&unit_of_work.committed);
@@ -554,10 +478,6 @@ mod test_helpers {
             }
         }
 
-        /// Make the queued unit of work resolve no cover image.
-        ///
-        /// A case about an unknown cover uses it: the identifier names no image
-        /// row, so the cover rule refuses before the write reaches a repository.
         #[must_use]
         pub(crate) fn with_unknown_images(self) -> Self {
             if let Ok(mut queue) = self.factory.unit_of_works.lock() {
@@ -573,11 +493,6 @@ mod test_helpers {
         }
     }
 
-    /// Build the instance identity the test `AppState` fixtures carry.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed identity cannot be built.
     pub(crate) fn instance_state() -> Result<InstanceState, Box<dyn Error>> {
         Ok(InstanceState::try_new(
             0,
@@ -586,15 +501,6 @@ mod test_helpers {
         )?)
     }
 
-    /// Build an application state whose use-case factories are mocks and whose
-    /// configuration and identity are fixed valid values.
-    ///
-    /// The auth middleware builds its token provider from that identity, so
-    /// tests mint tokens with [`TEST_JWT_SECRET`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed identity cannot be built.
     pub(crate) fn app_state() -> Result<AppState, Box<dyn Error>> {
         Ok(AppState::new(
             Arc::new(MockAssetUseCaseFactory::new()),
@@ -606,11 +512,6 @@ mod test_helpers {
         ))
     }
 
-    /// Return the message an `ApiError` attached to `response`.
-    ///
-    /// The message travels in a response extension, so a test can assert the
-    /// handler-owned message without depending on the HAL error envelope that
-    /// the root middleware builds.
     #[must_use]
     pub(crate) fn error_message_of(response: &Response) -> Option<String> {
         response
@@ -619,23 +520,16 @@ mod test_helpers {
             .map(|message| message.0.clone())
     }
 
-    /// The release date the album fixtures carry.
     #[must_use]
     pub(crate) fn album_release_date() -> NaiveDate {
         NaiveDate::from_ymd_opt(1959, 8, 17).unwrap_or_default()
     }
 
-    /// The date the video fixtures air or release on.
     #[must_use]
     pub(crate) fn video_date() -> NaiveDate {
         NaiveDate::from_ymd_opt(1990, 4, 8).unwrap_or_default()
     }
 
-    /// Build a file of `mime_type_id` owned by `owner_id`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixture path is empty.
     pub(crate) fn sample_file(
         id: NumericID,
         owner_id: NumericID,
@@ -655,11 +549,6 @@ mod test_helpers {
         )?)
     }
 
-    /// Build a progressive video backed by `file_id`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed video values violate the domain rules.
     pub(crate) fn sample_video(
         video_id: NumericID,
         file_id: NumericID,
@@ -678,11 +567,6 @@ mod test_helpers {
         )?)
     }
 
-    /// Build a film named `Movie {id}`, bearing one genre and one video.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed film values violate the domain rules.
     pub(crate) fn sample_movie(id: NumericID) -> Result<Movie, Box<dyn Error>> {
         Ok(Movie::try_new(
             id,
@@ -696,11 +580,6 @@ mod test_helpers {
         )?)
     }
 
-    /// Build an album named `Album {id}` with no medium.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed album values violate the domain rules.
     pub(crate) fn sample_album(
         id: NumericID,
         mediums: Vec<MusicMedium>,
@@ -718,11 +597,6 @@ mod test_helpers {
         )?)
     }
 
-    /// Build a show named `Series {id}` with `seasons` and one genre.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed show values violate the domain rules.
     pub(crate) fn sample_series(
         id: NumericID,
         seasons: Vec<Season>,
@@ -739,17 +613,11 @@ mod test_helpers {
         )?)
     }
 
-    /// Build a season at `season_index` holding `episodes`.
     #[must_use]
     pub(crate) fn sample_season(season_index: u32, episodes: Vec<Episode>) -> Season {
         Season::new(SeasonIndex::new(season_index), None, None, episodes)
     }
 
-    /// Build an episode named `Episode {episode_index}` with one video.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixed episode values violate the domain rules.
     pub(crate) fn sample_episode(
         episode_index: u32,
         video_id: NumericID,
@@ -763,11 +631,6 @@ mod test_helpers {
         )?)
     }
 
-    /// Split `response` into its status and decoded JSON body.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the body cannot be read or is not JSON.
     pub(crate) async fn into_status_and_body(
         response: Response,
     ) -> Result<(StatusCode, Value), Box<dyn Error>> {
@@ -776,7 +639,6 @@ mod test_helpers {
         Ok((status, serde_json::from_slice(&bytes)?))
     }
 
-    /// Build a positive [`PositiveI64`] from a literal.
     #[must_use]
     pub(crate) fn positive_i64(value: i64) -> PositiveI64 {
         let Ok(scalar) = PositiveI64::try_new(value) else {
@@ -785,7 +647,6 @@ mod test_helpers {
         scalar
     }
 
-    /// Build a non-negative [`NonNegativeF64`] from a literal.
     #[must_use]
     pub(crate) fn non_negative_f64(value: f64) -> NonNegativeF64 {
         let Ok(scalar) = NonNegativeF64::try_new(value) else {
@@ -794,7 +655,6 @@ mod test_helpers {
         scalar
     }
 
-    /// Build an [`IntegrityHash`] from a literal digest.
     #[must_use]
     pub(crate) fn hash(digest: &str) -> IntegrityHash<DIGEST_HEX_LENGTH> {
         let Ok(hash) = IntegrityHash::try_new(digest.to_owned()) else {
@@ -803,7 +663,6 @@ mod test_helpers {
         hash
     }
 
-    /// Build the image the probe tests compare against.
     #[must_use]
     pub(crate) fn probed_image() -> ProbedImage {
         ProbedImage {
@@ -813,7 +672,6 @@ mod test_helpers {
         }
     }
 
-    /// Build the video the probe tests compare against.
     #[must_use]
     pub(crate) fn probed_video() -> ProbedVideo {
         ProbedVideo {
@@ -827,7 +685,6 @@ mod test_helpers {
         }
     }
 
-    /// Build an audio probe result that reports its measurements.
     #[must_use]
     pub(crate) fn probed_audio() -> ProbedAudio {
         ProbedAudio {
@@ -839,7 +696,6 @@ mod test_helpers {
         }
     }
 
-    /// Build an audio probe result whose measurements are absent.
     #[must_use]
     pub(crate) fn probed_audio_without_measurements() -> ProbedAudio {
         ProbedAudio {

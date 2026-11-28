@@ -162,7 +162,8 @@ A **resource role** is a bundle of actions:
 
 `Owner` is implicit from ownership and is never a user grant; a seeded role grant may carry it. `ManagePermissions` is
 never grantable: it comes from ownership, the Admin role preset on the catalogue and user accounts, or the root.
-`ChildKind::Admin` is root-only and is never grantable.
+`ChildKind::Admin` is root-only and is never grantable: it exists in the domain kind and in a seeded role grant, while
+the wire vocabulary a request carries does not name it, so a request that does is rejected.
 
 ## Visibility
 

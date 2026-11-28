@@ -1,3 +1,5 @@
+//! The `patch_series` handler: update a show.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -14,22 +16,18 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Payload to update a show partially.
-///
-/// An absent field keeps its value; a `null` clears an optional value. The
-/// show's seasons and episodes are never part of the payload.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to update a show partially.\n\nAn absent field keeps its value; a `null` clears an optional value. The\nshow's seasons and episodes are never part of the payload."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchSeriesRequest {
-    /// Country of origin as an ISO 3166-1 alpha-2 code; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<String>, nullable = true, pattern = "^[A-Za-z]{2}$")]
     pub country_of_origin: FieldUpdate<String>,
-    /// Identifier of the image holding the show's artwork; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<NumericID>, nullable = true)]
     pub cover_image_id: FieldUpdate<NumericID>,
-    /// Date of the first airing in `YYYY-MM-DD` form; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(
         value_type = Option<String>,
@@ -39,25 +37,17 @@ pub(crate) struct PatchSeriesRequest {
         max_length = 10
     )]
     pub first_air_date: FieldUpdate<String>,
-    /// Genres of the show; omit to keep them.
     #[schema(min_length = 1)]
     pub genres: Option<Vec<String>>,
-    /// Name of the show; must not begin or end with whitespace. The submitted
-    /// value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
         pattern = r"^[^\s\u0085](?:[\s\S]*[^\s\u0085])?$"
     )]
     pub name: Option<String>,
-    /// Plot of the show; omit to keep it.
     pub plot: Option<String>,
 }
 
-/// Update a show partially.
-///
-/// Updating a show requires `View` and then `EditMetadata` on it. An absent
-/// field keeps its value and a `null` clears an optional value.
 #[utoipa::path(
     patch,
     operation_id = "patch_series",
@@ -132,6 +122,7 @@ pub(crate) struct PatchSeriesRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Updating a show requires `View` and then `EditMetadata` on it. An absent\nfield keeps its value and a `null` clears an optional value.",
     summary = "Update a show"
 )]
 pub(crate) async fn patch_series(

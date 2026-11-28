@@ -1,3 +1,5 @@
+//! The `identify_video_movie` handler: search the configured video metadata provider for films.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -11,22 +13,15 @@ use crate::infrastructure::inbound::rest::handler::library::VideoCandidateListRe
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// The name a caller knows about the film work it wants identified.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct IdentifyMovieQuery {
-    /// Media name to search for; never empty.
     #[param(min_length = 1)]
     name: String,
 }
 
-/// Search the configured video provider for film candidates.
-///
-/// The route reads a provider rather than the catalogue, so it is guarded by
-/// `ViewMetadata` on the catalogue and returns only the candidates the film kind names. With no
-/// provider configured it answers an `available: false` document.
 #[utoipa::path(
     get,
     operation_id = "identify_video_movie",
@@ -74,6 +69,7 @@ pub(crate) struct IdentifyMovieQuery {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The route reads a provider rather than the catalogue, so it is guarded by\n`ViewMetadata` on the catalogue and returns only the candidates the film kind names. With no\nprovider configured it answers an `available: false` document.",
     summary = "Search the configured video metadata provider for films"
 )]
 pub(crate) async fn get_movie_identify(
@@ -94,8 +90,6 @@ pub(crate) async fn get_movie_identify(
             "the name must not be empty".to_owned(),
         ));
     }
-    // The representation is the answer to the search view, so its `self` link
-    // addresses the surface rather than repeating the caller's filter.
     let href = "/api/v1/library/movie/identify";
     let result = state
         .library_use_case_factory()

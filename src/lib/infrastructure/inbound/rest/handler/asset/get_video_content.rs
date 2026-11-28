@@ -1,3 +1,5 @@
+//! The `get_video_content` handler: read the content of a typed video.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method};
 use axum::response::Response;
@@ -14,12 +16,6 @@ use crate::infrastructure::inbound::rest::{
 };
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Read the bytes of a typed video.
-///
-/// The request is authenticated and the backing file's `Stream` action is
-/// decided before any byte is read. An asset the caller cannot discover answers
-/// `404 Not Found`; a discoverable one whose action refuses answers `403
-/// Forbidden`; neither reads content.
 #[utoipa::path(
     get,
     operation_id = "get_video_content",
@@ -107,6 +103,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
         ),
     ),
     security(("bearer_auth" = [])),
+    description = "The request is authenticated and the backing file's `Stream` action is\ndecided before any byte is read. An asset the caller cannot discover answers\n`404 Not Found`; a discoverable one whose action refuses answers `403\nForbidden`; neither reads content.",
     summary = "Read the content of a typed video"
 )]
 pub(crate) async fn get_video_content(

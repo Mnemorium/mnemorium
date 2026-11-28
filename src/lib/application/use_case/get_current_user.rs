@@ -1,3 +1,5 @@
+//! The `GetCurrentUser` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -15,14 +17,11 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Use case implementation for fetching the current user.
 pub(crate) struct GetCurrentUser<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetCurrentUser<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -101,7 +100,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -123,13 +121,9 @@ mod tests {
 
     type UseCase = GetCurrentUser<TestFactory>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

@@ -1,3 +1,5 @@
+//! The `GetFile` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -12,14 +14,11 @@ use crate::domain::port::{
     VideoRepository as _,
 };
 
-/// Use case implementation for fetching one stored file.
 pub(crate) struct GetFile<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetFile<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -79,8 +78,6 @@ where
                 .await
                 .map_err(|_| GetFileError::NoSuchFile)?;
 
-                // The media rows backing the file are response data, not an
-                // authorization input.
                 let image = unit_of_work
                     .images()
                     .search(&ImageFilter {
@@ -138,7 +135,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }

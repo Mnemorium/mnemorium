@@ -1,3 +1,5 @@
+//! The `RegisterUser` use case.
+
 use crate::application::authorization::authorize;
 use std::future::Future;
 use std::pin::Pin;
@@ -23,16 +25,12 @@ use crate::domain::service::{
     PasswordPolicy, PasswordPolicyError, UsernamePolicy, UsernamePolicyError,
 };
 
-/// Use case implementation for registering a new user.
 pub(crate) struct RegisterUser<F, P> {
-    /// Hasher for user passwords.
     password_hasher: Arc<P>,
-    /// Factory opening the unit of work wrapping the registration.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: PasswordHasher> RegisterUser<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, password_hasher: Arc<P>) -> Self {
         Self {
@@ -137,7 +135,7 @@ where
                     }
                 }
 
-                // The Argon2 hash is computed while the unit of work holds one pooled
+                // important: The Argon2 hash is computed while the unit of work holds one pooled
                 // connection, blocking that connection for its duration. The pool defaults
                 // above one connection and SQLite runs in write-ahead logging mode, so
                 // other requests keep being served; do not move the hash off the
@@ -182,8 +180,6 @@ where
                     .await
                     .map_err(|error| match error {
                         RepositoryError::AlreadyExist => RegisterUserError::UserAlreadyExists,
-                        // Every other variant maps to `Unknown`; naming them
-                        // keeps a new port variant a compile error here.
                         RepositoryError::Conflict
                         | RepositoryError::DataIntegrityViolation
                         | RepositoryError::ConcurrencyConflict
@@ -244,7 +240,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -272,14 +267,9 @@ mod tests {
 
     type UseCase = RegisterUser<TestFactory, MockPasswordHasher>;
 
-    /// A use case under test together with the transaction-lifecycle flags of
-    /// its fake unit of work.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

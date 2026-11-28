@@ -1,10 +1,8 @@
-/// The runtime asset use-case factory.
+//! The use-case factories that wire ports into each use case.
+
 mod asset;
-/// The runtime identity use-case factory.
 mod identity;
-/// The runtime library use-case factory.
 mod library;
-/// The runtime user use-case factory.
 mod user;
 
 pub(crate) use self::asset::RuntimeAssetUseCaseFactory;

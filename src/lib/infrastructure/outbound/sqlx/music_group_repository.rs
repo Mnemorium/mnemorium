@@ -1,3 +1,5 @@
+//! The SQLite `MusicGroup` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::MusicGroup;
@@ -8,14 +10,11 @@ use super::model::MusicGroupRow;
 
 use super::query_filter::push_filter;
 
-/// Repository persisting music groups, backed by a `SQLite` transaction.
 pub(crate) struct SqlxMusicGroupRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxMusicGroupRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -71,8 +70,6 @@ impl MusicGroupRepository for SqlxMusicGroupRepository<'_> {
             push_filter(&mut first, &mut builder, "stage_name = ", name);
         }
 
-        // A stable group order makes the caller's offset/limit pagination
-        // deterministic (`ListMusicGroups` pages in memory).
         builder.push(" ORDER BY music_group_id");
 
         let rows = builder
@@ -84,7 +81,6 @@ impl MusicGroupRepository for SqlxMusicGroupRepository<'_> {
     }
 }
 
-/// Assemble the domain group held by `row`.
 fn domain_group(row: MusicGroupRow) -> Result<MusicGroup, RepositoryError> {
     MusicGroup::try_new(row.music_group_id, row.stage_name, row.cover_image_id)
         .map_err(|_| stored_data_invalid("invalid_music_group"))
@@ -99,7 +95,6 @@ mod tests {
     use crate::infrastructure::outbound::sqlx::test_helpers::begin_transaction;
     use std::error::Error;
 
-    /// Build a group named `name` with an optional cover.
     fn group(
         id: NumericID,
         name: &str,

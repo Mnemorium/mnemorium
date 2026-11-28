@@ -1,3 +1,5 @@
+//! The `DeleteUser` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -20,16 +22,12 @@ use crate::domain::port::{
     UserUnitOfWork, VideoFilter, VideoRepository as _,
 };
 
-/// Use case implementation for deleting a user account and the data it owns.
 pub(crate) struct DeleteUser<F, S> {
-    /// Storage adapter removing the bytes of the files the deletion removed.
     file_storage: Arc<S>,
-    /// Factory opening the unit of work wrapping the deletion.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage> DeleteUser<F, S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, file_storage: Arc<S>) -> Self {
         Self {
@@ -83,14 +81,12 @@ where
                     .next()
                     .ok_or(DeleteUserError::NoSuchUser)?;
 
-                // The Root Admin's own account is never deletable. Checking the
+                // important: The Root Admin's own account is never deletable. Checking the
                 // identifier before the permission keeps the documented `403`
                 // for every caller (`design.md`, decision 8).
                 if target.id() == 0 {
                     return Err(DeleteUserError::TargetNotModifiable);
                 }
-                // Only the root administers Admin accounts, and an Admin may
-                // not delete itself (`REQ-USER-021`).
                 if target.role() == Role::Admin && !caller.is_root_admin() {
                     return Err(DeleteUserError::TargetNotModifiable);
                 }
@@ -106,7 +102,7 @@ where
 
                 let mut removed_paths = Vec::new();
 
-                // Owned galleries and playlists go first: once they are gone,
+                // important: Owned galleries and playlists go first: once they are gone,
                 // every remaining referrer of a media row is necessarily
                 // someone else's (`design.md`, decision 4).
                 let owned_galleries = unit_of_work
@@ -207,7 +203,7 @@ where
                         .into_iter()
                         .next();
 
-                    // Classify the file: a media row another user's resource or
+                    // important: Classify the file: a media row another user's resource or
                     // the catalogue still references is shared; every other
                     // row is private to the deleted account (`design.md`,
                     // decision 5). The account's own galleries and playlists
@@ -291,7 +287,7 @@ where
                     }
 
                     if shared {
-                        // Transfer the file to the Root Admin. A digest the
+                        // important: Transfer the file to the Root Admin. A digest the
                         // Root Admin already owns is cleared first, because
                         // `uq_file_user_id_integrity_hash` ignores a null
                         // digest (`design.md`, decision 6).
@@ -318,7 +314,7 @@ where
                             .reassign_owner(file.id(), 0)
                             .await
                             .map_err(|error| DeleteUserError::Unknown(error.into()))?;
-                        // The resource follows the file: its owner becomes the
+                        // important: The resource follows the file: its owner becomes the
                         // Root Admin and its authorization parent is reparented
                         // off the deleted account's tree, or deleting that
                         // account would cascade the resource away with it.
@@ -384,8 +380,6 @@ where
                             })
                             .await
                             .map_err(|error| DeleteUserError::Unknown(error.into()))?;
-                        // A scanned file is the operator's content, so only a
-                        // file the server stored queues its bytes for removal.
                         if deleted && file.origin() == Origin::Uploaded {
                             removed_paths.push(media_path(file.path()));
                         }
@@ -410,8 +404,6 @@ where
                     return Err(DeleteUserError::NoSuchUser);
                 }
 
-                // `user.credential_id` references the credential, so the user
-                // row goes first; the reverse order violates the foreign key.
                 unit_of_work
                     .credentials()
                     .delete(&CredentialFilter {
@@ -421,7 +413,7 @@ where
                     .await
                     .map_err(|error| DeleteUserError::Unknown(error.into()))?;
 
-                // The identity's resource outlives the row it addresses unless
+                // important: The identity's resource outlives the row it addresses unless
                 // this unit of work removes it: a later account reuses the freed
                 // identifier and collides with the stale resource (`PERS-020`).
                 unit_of_work
@@ -448,18 +440,15 @@ where
                         target = %"user",
                         "changed a user-administration object"
                     );
-                    // The bytes are removed only once the rows are committed,
+                    // important: The bytes are removed only once the rows are committed,
                     // and a failure never fails the request: the file-storage
                     // adapter logs the fault (`OBS-002`).
                     for path in removed_paths {
-                        if file_storage.delete_upload_file(&path).await.is_err() {
-                            // The adapter owns the failure log (`OBS-002`).
-                        }
+                        if file_storage.delete_upload_file(&path).await.is_err() {}
                     }
                     Ok(())
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -486,13 +475,9 @@ mod tests {
 
     type UseCase = DeleteUser<TestFactory, MockFileStorage>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 

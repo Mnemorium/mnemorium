@@ -1,3 +1,5 @@
+//! The `EnsureStorageDirectories` use case.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -11,17 +13,13 @@ use crate::application::port::{
 use crate::application::use_case::{media_root, uploads_path};
 use crate::domain::port::FileStorage;
 
-/// Interval between two probes of the library root, in seconds.
 const WAIT_POLL_SECONDS: u64 = 1;
 
-/// Use case implementation for ensuring the storage folders exist.
 pub(crate) struct EnsureStorageDirectories<S> {
-    /// Storage adapter creating the folders.
     file_storage: Arc<S>,
 }
 
 impl<S: FileStorage> EnsureStorageDirectories<S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(file_storage: Arc<S>) -> Self {
         Self { file_storage }
@@ -46,7 +44,6 @@ impl<S: FileStorage> EnsureStorageDirectoriesUseCase for EnsureStorageDirectorie
         let file_storage = Arc::clone(&self.file_storage);
 
         Box::pin(async move {
-            // The staging area is server-owned, so it is recreated when absent.
             let staging = uploads_path();
             let exist = file_storage
                 .directory_exist(staging.as_path())
@@ -59,14 +56,12 @@ impl<S: FileStorage> EnsureStorageDirectoriesUseCase for EnsureStorageDirectorie
                     .map_err(|error| EnsureStorageDirectoriesError::Unknown(error.into()))?;
             }
 
-            // The library root is the operator's mount: it is never created.
-            // Absence is reported so the caller can warn once and continue.
             let mut media_root_present = file_storage
                 .directory_exist(media_root().as_path())
                 .await
                 .map_err(|error| EnsureStorageDirectoriesError::Unknown(error.into()))?;
 
-            // Only a required root delays startup: a mount that may still
+            // important: Only a required root delays startup: a mount that may still
             // appear is waited for, and any other absence is decided at once so
             // readiness never waits for it. The setting is bounded by the
             // domain, so the deadline is representable; `checked_add` keeps the

@@ -1,3 +1,5 @@
+//! The `GetAlbumMedium` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -13,14 +15,11 @@ use crate::domain::port::{
     UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for fetching one medium of a music album.
 pub(crate) struct GetAlbumMedium<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetAlbumMedium<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -86,8 +85,6 @@ where
                 .await
                 .map_err(|_| GetAlbumMediumError::NoSuchAlbum)?;
 
-                // The medium is resolved from the album aggregate the read
-                // returned, so a medium of another album is reported as missing.
                 let medium = album
                     .mediums()
                     .iter()
@@ -112,7 +109,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -134,10 +130,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = GetAlbumMedium<TestFactory>;
 
-    /// Build an album holding one `CD` medium at `medium_index`, with one track.
     fn album(album_id: i64, medium_index: u8) -> Result<MusicAlbum, Box<dyn Error>> {
         let recording = MusicRecording::try_new(
             900,
@@ -164,7 +158,6 @@ mod tests {
         )?)
     }
 
-    /// Build an album holding no medium.
     fn empty_album(album_id: i64) -> Result<MusicAlbum, Box<dyn Error>> {
         Ok(MusicAlbum::try_new(
             album_id,

@@ -1,3 +1,5 @@
+//! The `get_music_group` handler: fetch a music group.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,11 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{MusicGroupResponse,
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one music group by its identifier.
-///
-/// Any authenticated caller with library access may read a group; the group is
-/// not owned and carries no visibility flag. A caller whose library access is
-/// `NONE` sees the same `404` as an unknown identifier.
 #[utoipa::path(
     get,
     operation_id = "get_music_group",
@@ -56,6 +53,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller with library access may read a group; the group is\nnot owned and carries no visibility flag. A caller whose library access is\n`NONE` sees the same `404` as an unknown identifier.",
     summary = "Fetch a music group"
 )]
 pub(crate) async fn get_music_group(

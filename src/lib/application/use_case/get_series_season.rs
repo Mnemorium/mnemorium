@@ -1,3 +1,5 @@
+//! The `GetSeriesSeason` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -13,14 +15,11 @@ use crate::domain::port::{
     UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for fetching one season of a show.
 pub(crate) struct GetSeriesSeason<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetSeriesSeason<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -111,7 +110,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -131,7 +129,6 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = GetSeriesSeason<TestFactory>;
 
     // proves: SCN-SERIES-004-A — Positive
@@ -371,7 +368,6 @@ mod tests {
     #[tokio::test]
     async fn get_series_season_scopes_the_index_to_the_series() -> Result<(), Box<dyn Error>> {
         // Arrange: both shows hold a season 1, so the path must pick the one
-        // belonging to the requested show.
         let mut users = MockUserRepository::new();
         (move |users: &mut crate::domain::port::MockUserRepository,
                caller_id: crate::domain::NumericID|

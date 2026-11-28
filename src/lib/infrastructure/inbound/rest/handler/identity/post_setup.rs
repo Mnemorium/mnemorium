@@ -1,3 +1,5 @@
+//! The `post_setup` handler: complete the Root Admin setup.
+
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 use axum::extract::{Query, State};
@@ -11,24 +13,19 @@ use crate::application::port::{SetupRootAdminCommand, SetupRootAdminError};
 use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuery};
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Payload exchanging the Root Admin setup token for a chosen credential.
 #[derive(Deserialize, ToSchema)]
+#[schema(description = "Payload exchanging the Root Admin setup token for a chosen credential.")]
 #[non_exhaustive]
 pub(crate) struct SetupRequest {
-    /// Optional email address to store on the Root Admin.
     #[schema(write_only)]
     pub email: Option<String>,
-    /// Password the Root Admin chooses; satisfies the credential policy.
     #[schema(write_only)]
     pub password: String,
-    /// One-time setup token the first start revealed.
     #[schema(write_only)]
     pub token: String,
 }
 
 impl Debug for SetupRequest {
-    /// Redact the token, the password and the email (`OBS-004`): none reaches a
-    /// log sink.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("SetupRequest")
             .field("email", &"**")
@@ -38,7 +35,6 @@ impl Debug for SetupRequest {
     }
 }
 
-/// Map a setup-root-admin error to its API error.
 impl From<SetupRootAdminError> for ApiError {
     fn from(error: SetupRootAdminError) -> Self {
         match error {
@@ -58,10 +54,6 @@ impl From<SetupRootAdminError> for ApiError {
     }
 }
 
-/// Exchange a live Root Admin setup token for the chosen credential.
-///
-/// The operation is public: the token is the only authority, it is single-use,
-/// and it never authenticates a request.
 #[utoipa::path(
     post,
     operation_id = "post_setup",
@@ -126,6 +118,7 @@ impl From<SetupRootAdminError> for ApiError {
         ),
     ),
     security(()),
+    description = "The operation is public: the token is the only authority, it is single-use,\nand it never authenticates a request.",
     summary = "Complete the Root Admin setup"
 )]
 pub(crate) async fn post_setup(

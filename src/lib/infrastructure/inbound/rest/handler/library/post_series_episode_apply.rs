@@ -1,3 +1,5 @@
+//! The `apply_series_episode_metadata` handler: apply external metadata to an episode.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -11,13 +13,6 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Apply external metadata to one episode.
-///
-/// Only a caller whose `library.manage` scope covers the show may write it. The
-/// provider is asked once for the addressed position; a provider that reports
-/// another position is rejected. The name, plot and air date are written, an
-/// air date the provider does not report is cleared, and the video behind the
-/// episode is untouched.
 #[utoipa::path(
     post,
     operation_id = "apply_series_episode_metadata",
@@ -94,6 +89,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Only a caller whose `library.manage` scope covers the show may write it. The\nprovider is asked once for the addressed position; a provider that reports\nanother position is rejected. The name, plot and air date are written, an\nair date the provider does not report is cleared, and the video behind the\nepisode is untouched.",
     summary = "Apply external metadata to an episode"
 )]
 pub(crate) async fn post_series_episode_apply(

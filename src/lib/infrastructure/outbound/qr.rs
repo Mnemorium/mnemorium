@@ -1,4 +1,5 @@
-/// The terminal QR renderer.
+//! The QR-code renderer.
+
 mod renderer;
 
 pub(crate) use self::renderer::QrRenderer;

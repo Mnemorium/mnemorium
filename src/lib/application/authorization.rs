@@ -15,35 +15,28 @@ use crate::domain::model::{Action, ChildKind, ResourceAccess, ResourceRef, User}
 use crate::domain::port::{RepositoryError, ResourceFilter, ResourceRepository};
 use crate::domain::service::{AuthorizationEngine, EngineDecision};
 
-/// Why an authorization check refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Denied {
-    /// Whether the refusal conceals the addressed resource (`404`).
     conceal: bool,
 }
 
 impl Denied {
-    /// Return whether the refusal conceals the addressed resource.
     #[must_use]
     pub(crate) fn conceals(self) -> bool {
         self.conceal
     }
 }
 
-/// Error returned by an authorization check.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum AuthorizationError {
-    /// The caller may not perform the action.
     #[error("the caller may not perform the action")]
     Denied(Denied),
-    /// The decision could not be read for a non-specific reason.
     #[error("the authorization decision could not be read: {0}")]
     Unknown(#[source] anyhow::Error),
 }
 
 impl AuthorizationError {
-    /// Return whether the refusal conceals the addressed resource.
     #[must_use]
     pub(crate) fn conceals(&self) -> bool {
         match *self {
@@ -59,11 +52,6 @@ impl From<RepositoryError> for AuthorizationError {
     }
 }
 
-/// Decide whether `caller` may perform `action` on `address`.
-///
-/// A missing resource, a storage error and a deny all return
-/// [`AuthorizationError::Denied`]: the first two deny by default and conceal
-/// the resource.
 pub(crate) async fn authorize<R: ResourceRepository + ?Sized>(
     resources: &mut R,
     caller: &User,
@@ -99,11 +87,6 @@ pub(crate) async fn authorize<R: ResourceRepository + ?Sized>(
     Err(AuthorizationError::Denied(Denied { conceal }))
 }
 
-/// Decide whether `caller` may perform `action`, without emitting an event.
-///
-/// A listing filters the items a caller may not discover; dropping an item is
-/// not a denial, so this check stays silent. A missing resource and a storage
-/// error answer `false`, which the caller treats as a filtered item.
 pub(crate) async fn allows<R: ResourceRepository + ?Sized>(
     resources: &mut R,
     caller: &User,
@@ -124,12 +107,6 @@ pub(crate) async fn allows<R: ResourceRepository + ?Sized>(
     }
 }
 
-/// Decide which of `addresses` the caller may perform `action` on.
-///
-/// One batched read answers the whole collection, so a listing pays for a
-/// query set instead of a query per row. The contract matches [`allows`]: a
-/// missing resource, a storage error and a deny all answer `false`, which the
-/// caller treats as a filtered item.
 pub(crate) async fn allows_many<R: ResourceRepository + ?Sized>(
     resources: &mut R,
     caller: &User,
@@ -159,7 +136,6 @@ pub(crate) async fn allows_many<R: ResourceRepository + ?Sized>(
         .collect()
 }
 
-/// Emit the one `authz_failed` event of a denial.
 fn emit_denial(caller: &User, action: Action, address: ResourceRef) {
     warn!(
         target: "security",
@@ -182,7 +158,6 @@ mod tests {
     use crate::domain::model::{Resource, ResourceAccess, ResourceKind, Role, User, Visibility};
     use crate::domain::port::MockResourceRepository;
 
-    /// The caller every case authorizes as.
     #[fixture]
     fn caller() -> Result<User, Box<dyn Error>> {
         Ok(User::try_new(
@@ -198,7 +173,6 @@ mod tests {
     #[traced_test]
     async fn a_domain_rejection_is_recorded_once_by_its_caller() -> Result<(), Box<dyn Error>> {
         // Arrange: the domain engine rejects a private gallery owned by another
-        // user, which it returns as a decision value.
         let mut resources = MockResourceRepository::new();
         resources.expect_search().times(1).returning(|filter, _| {
             let resource = Resource::from_stored(
@@ -230,7 +204,6 @@ mod tests {
         .await;
 
         // Assert: the caller records the rejection exactly once and the domain
-        // emits nothing of its own.
         assert!(matches!(decision, Err(AuthorizationError::Denied(_))));
         logs_assert(|lines: &[&str]| {
             let ours: Vec<&str> = lines

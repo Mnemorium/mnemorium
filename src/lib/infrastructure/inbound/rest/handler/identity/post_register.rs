@@ -1,3 +1,5 @@
+//! The `post_register` handler: register a new user.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -14,36 +16,18 @@ use crate::infrastructure::inbound::rest::{
     ApiError, AppState, ErrorBody, SelfLinks, UriReference, hal_json,
 };
 
-/// Payload to register a new user.
-///
-/// The requested `role` is granted only when the caller holds the matching
-/// permission: `user.create_admin` for an `Admin` account and `user.create`
-/// for a `Standard` one. The default presets grant `user.create` to Admin and
-/// Root and `user.create_admin` to the Root Admin only, and a per-user
-/// override can change either.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to register a new user.\n\nThe requested `role` is granted only when the caller holds the matching\npermission: `user.create_admin` for an `Admin` account and `user.create`\nfor a `Standard` one. The default presets grant `user.create` to Admin and\nRoot and `user.create_admin` to the Root Admin only, and a per-user\noverride can change either."
+)]
 #[non_exhaustive]
 pub(crate) struct RegisterRequest {
-    /// Email address of the new user, when provided.
     #[schema(format = "email", min_length = 1)]
     pub email: Option<String>,
-    /// Password of the new user; never returned by the API.
-    ///
-    /// Must be at least 8 characters long and contain at least one symbol
-    /// (a non-alphanumeric character).
     #[schema(write_only, min_length = 8, pattern = r"[^A-Za-z0-9]")]
     pub password: String,
-    /// Role to grant to the new user.
-    // The raw wire value is validated by the handler so a value outside the
-    // discrete list is classified as `enum_validation_failed` (`OBS-006`)
-    // rather than a generic deserialization failure.
     #[schema(value_type = Role)]
     pub role: String,
-    /// Username of the new user.
-    ///
-    /// Must be 4 to 100 characters long and contain no whitespace or NUL
-    /// character. Uppercase letters are allowed, and the submitted value is
-    /// stored unchanged.
     #[schema(
         min_length = 4,
         max_length = 100,
@@ -53,25 +37,19 @@ pub(crate) struct RegisterRequest {
     pub username: String,
 }
 
-/// User created by a successful registration.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "User created by a successful registration.")]
 #[non_exhaustive]
 struct RegisterResponse {
-    /// Email address of the newly registered user, when one was provided.
     #[schema(format = "email")]
     pub email: Option<String>,
-    /// Unique identifier of the newly registered user.
     pub id: NumericID,
-    /// Link to the newly registered user resource.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// Role granted to the newly registered user.
     pub role: Role,
-    /// Username of the newly registered user.
     pub username: String,
 }
 
-/// Map the register-user response onto its HTTP representation.
 impl From<RegisterUserResponse> for RegisterResponse {
     fn from(response: RegisterUserResponse) -> Self {
         Self {
@@ -84,7 +62,6 @@ impl From<RegisterUserResponse> for RegisterResponse {
     }
 }
 
-/// Map a register-user error to its API error.
 impl From<RegisterUserError> for ApiError {
     fn from(err: RegisterUserError) -> Self {
         match err {
@@ -101,12 +78,6 @@ impl From<RegisterUserError> for ApiError {
     }
 }
 
-/// Register a new user on behalf of an authenticated caller.
-///
-/// Creating a `Standard` account requires `user.create`; creating an `Admin`
-/// account requires `user.create_admin`. A caller that does not hold the
-/// matching permission receives `403` and creates nothing, and a token naming
-/// a deleted account receives `401`.
 #[utoipa::path(
     post,
     operation_id = "post_register",
@@ -175,6 +146,7 @@ impl From<RegisterUserError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Creating a `Standard` account requires `user.create`; creating an `Admin`\naccount requires `user.create_admin`. A caller that does not hold the\nmatching permission receives `403` and creates nothing, and a token naming\na deleted account receives `401`.",
     summary = "Register a new user"
 )]
 pub(crate) async fn post_register(

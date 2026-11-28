@@ -1,3 +1,5 @@
+//! The SQLite `Video` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::{ScanType, Video};
@@ -10,14 +12,11 @@ use super::model::{
 
 use super::query_filter::push_filter;
 
-/// Repository persisting videos, backed by a `SQLite` transaction.
 pub(crate) struct SqlxVideoRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxVideoRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -142,7 +141,6 @@ impl VideoRepository for SqlxVideoRepository<'_> {
     }
 }
 
-/// Map the domain scan type to its persisted representation.
 fn sqlx_scan_type(scan_type: ScanType) -> SqlxScanType {
     match scan_type {
         ScanType::Interlaced => SqlxScanType::Interlaced,
@@ -152,7 +150,6 @@ fn sqlx_scan_type(scan_type: ScanType) -> SqlxScanType {
     }
 }
 
-/// Map a persisted video row back to the domain model.
 fn domain_video(row: SqlxVideo) -> Result<Video, RepositoryError> {
     let scan_type = match row.scan_type {
         SqlxScanType::Interlaced => ScanType::Interlaced,
@@ -191,7 +188,6 @@ mod tests {
     use rstest::rstest;
     use std::error::Error;
 
-    /// Build a domain video.
     fn video(video_id: i64, file_id: i64, scan_type: ScanType) -> Result<Video, Box<dyn Error>> {
         Ok(Video::try_new(
             video_id,

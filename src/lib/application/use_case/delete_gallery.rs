@@ -1,3 +1,5 @@
+//! The `DeleteGallery` use case.
+
 use crate::application::{allows, authorize, detach_backing_file};
 use std::future::Future;
 use std::pin::Pin;
@@ -13,17 +15,12 @@ use crate::domain::port::{
     VideoFilter, VideoRepository as _,
 };
 
-/// Use case implementation for deleting a gallery and its items.
 pub(crate) struct DeleteGallery<F, S> {
-    /// Storage adapter kept for the removal path. Byte deletion is disabled
-    /// (`TODO(ingest)`), so the field is held but not read.
     _file_storage: Arc<S>,
-    /// Factory opening the unit of work wrapping the deletion.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage> DeleteGallery<F, S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, file_storage: Arc<S>) -> Self {
         Self {
@@ -135,11 +132,10 @@ where
                     }
                     .map_err(|error| DeleteGalleryError::Unknown(error.into()))?;
                     if !deleted {
-                        // The medium vanished between the item read and the
-                        // delete; the destructive delete has still succeeded.
+                        // important: The medium vanished between the item read and the delete; the destructive delete has still succeeded.
                     }
 
-                    // The backing file is Asset-owned and its foreign keys from
+                    // important: The backing file is Asset-owned and its foreign keys from
                     // the media tables do not cascade, so the deletion is
                     // orchestrated here (`ARCH-003`, `ARCH-004`, `PERS-020`). The
                     // row joins this unit of work; the bytes are removed once it
@@ -155,7 +151,7 @@ where
                         .into_iter()
                         .next();
 
-                    // The gallery predicate authorizes removing the item and its
+                    // important: The gallery predicate authorizes removing the item and its
                     // medium. The backing file belongs to the user who uploaded
                     // it — a `file` is unique per `(user_id, integrity_hash)` — so
                     // its row and bytes are destroyed only where `file.use` covers
@@ -179,7 +175,7 @@ where
                     };
                     let keeps_file = match removable {
                         Some(file) => {
-                            // A `file` is shared per `(user_id, integrity_hash)`, so
+                            // important: A `file` is shared per `(user_id, integrity_hash)`, so
                             // another media row may still reference it; the delete is
                             // confirmed safe first (`ARCH-004`, `PERS-020`). The image
                             // probe runs first; a hit short-circuits the video probe.
@@ -212,14 +208,7 @@ where
                                     })
                                     .await
                                 {
-                                    // Byte deletion is intentionally disabled; only
-                                    // the recorded reference is removed, so the
-                                    // operator's content is never touched
-                                    // (`REQ-MEDIA-INGEST-012`).
                                     Ok(_) => false,
-                                    // A reference this guard cannot see survived (the
-                                    // Asset-owned `audio.file_id`): the file is kept
-                                    // (`STY-RUST-015`).
                                     Err(RepositoryError::DataIntegrityViolation) => true,
                                     Err(error) => {
                                         return Err(DeleteGalleryError::Unknown(error.into()));
@@ -227,10 +216,9 @@ where
                                 }
                             }
                         }
-                        // The caller may not use the file, so its row and content stay.
                         None => stored.is_some(),
                     };
-                    // The item's resource outlives its row unless this unit of work
+                    // important: The item's resource outlives its row unless this unit of work
                     // removes it: a later item reuses the freed identifier and
                     // collides with the stale resource (`PERS-020`). A kept file's
                     // resource is detached first, so the cascade that removes the
@@ -262,7 +250,7 @@ where
                     return Err(DeleteGalleryError::NoSuchGallery);
                 }
 
-                // The gallery's resource outlives its row unless this unit of
+                // important: The gallery's resource outlives its row unless this unit of
                 // work removes it: a later gallery reuses the freed identifier
                 // and collides with the stale resource (`PERS-020`).
                 unit_of_work
@@ -287,7 +275,6 @@ where
                     Ok(())
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -344,7 +331,6 @@ mod tests {
         ))
     }
 
-    /// Build a backing `file` row owned by `user_id` at `path`.
     fn backing_file(file_id: i64, user_id: i64, path: &str) -> Result<File, Box<dyn Error>> {
         Ok(File::try_new(
             file_id,
@@ -383,7 +369,6 @@ mod tests {
         GalleryFactoryHarness::new(unit_of_work)
     }
 
-    /// Build the use case over `harness`, with `file_storage` removing the bytes.
     fn use_case(harness: &GalleryFactoryHarness, file_storage: MockFileStorage) -> UseCase {
         DeleteGallery::new(Arc::clone(&harness.factory), Arc::new(file_storage))
     }
@@ -447,7 +432,6 @@ mod tests {
             .times(1)
             .withf(|filter| filter.id == Some(8))
             .returning(|_| Box::pin(async { Ok(true) }));
-        // Both media rows are deleted first, so neither file is referenced.
         (move |images: &mut MockImageRepository, videos: &mut MockVideoRepository| {
             images
                 .expect_search()
@@ -479,7 +463,6 @@ mod tests {
             .expect_delete()
             .times(2)
             .returning(|_| Box::pin(async { Ok(true) }));
-        // The mount belongs to the operator: no byte deletion may occur.
         let mut file_storage = MockFileStorage::new();
         file_storage.expect_delete_upload_file().times(0);
         let harness = (move |users: MockUserRepository,
@@ -596,7 +579,6 @@ mod tests {
     async fn delete_gallery_keeps_a_file_a_surviving_medium_references()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the item's own medium is deleted, but another image still
-        // references the shared file, so its row and bytes are kept.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,
@@ -654,7 +636,6 @@ mod tests {
             let value = referencing.clone();
             Box::pin(async move { Ok(vec![value]) })
         });
-        // The image reference is found first, so the video probe never runs.
         let mut videos = MockVideoRepository::new();
         videos.expect_search().times(0);
         let mut files = MockFileRepository::new();
@@ -784,7 +765,6 @@ mod tests {
     #[tokio::test]
     async fn delete_gallery_missing_file_row_removes_no_bytes() -> Result<(), Box<dyn Error>> {
         // Arrange: the file row is already gone when the delete runs, so the
-        // removal that deleted it owns the bytes and none are removed here.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,
@@ -963,8 +943,6 @@ mod tests {
     #[tokio::test]
     async fn delete_gallery_rejected_file_delete_keeps_the_file() -> Result<(), Box<dyn Error>> {
         // Arrange: the datastore rejects the delete because a reference the guard
-        // cannot see survives (`audio.file_id` today has no port to query); the
-        // file is kept and the removal still commits.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,
@@ -1147,7 +1125,6 @@ mod tests {
     #[tokio::test]
     async fn delete_gallery_backing_file_failure_returns_unknown() -> Result<(), Box<dyn Error>> {
         // Arrange: the file-row delete fails, so the removal rolls back rather
-        // than deleting the gallery and leaving the file's row and bytes.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,
@@ -1323,7 +1300,6 @@ mod tests {
     async fn delete_gallery_reference_probe_failure_returns_unknown() -> Result<(), Box<dyn Error>>
     {
         // Arrange: the image reference probe fails, so the removal rolls back
-        // rather than leaking or wrongly deleting the shared file.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,
@@ -1554,7 +1530,6 @@ mod tests {
             .expect_delete()
             .times(1)
             .returning(|_| Box::pin(async { Ok(true) }));
-        // The mount belongs to the operator: no byte deletion may occur.
         let mut file_storage = MockFileStorage::new();
         file_storage.expect_delete_upload_file().times(0);
         let harness = (move |users: MockUserRepository,
@@ -1661,7 +1636,6 @@ mod tests {
         let result = use_case.execute(DeleteGalleryCommand::new(4, 3)).await;
 
         // Assert: the reference is removed, the content is not, and the row
-        // deletion commits.
         assert!(result.is_ok());
         assert!(harness.committed.load(Ordering::SeqCst));
         assert!(!harness.rolled_back.load(Ordering::SeqCst));
@@ -2124,7 +2098,6 @@ mod tests {
         let result = use_case.execute(DeleteGalleryCommand::new(4, 3)).await;
 
         // Assert: neither the freed item identifier nor the freed gallery
-        // identifier leaves a stale resource a later creation collides with.
         assert!(result.is_ok());
         assert!(harness.committed.load(Ordering::SeqCst));
         Ok(())

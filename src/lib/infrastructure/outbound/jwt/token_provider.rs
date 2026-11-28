@@ -1,3 +1,5 @@
+//! The JWT token provider.
+
 use std::future::{Future, ready};
 
 use chrono::{Duration, Utc};
@@ -8,26 +10,18 @@ use serde::{Deserialize, Serialize};
 use crate::domain::NumericID;
 use crate::domain::port::{IssuedToken, TokenProvider, TokenProviderError};
 
-/// Claims embedded in a `JwtTokenProvider` token.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Claims {
-    /// Expiration time of the token, as a JSON numeric date (seconds since
-    /// the Unix epoch).
     exp: u64,
-    /// Subject of the token: the user identifier.
     sub: String,
 }
 
-/// JWT token provider, signing and verifying with `HS256`.
 pub(crate) struct JwtTokenProvider {
-    /// Shared signing secret.
     secret: String,
-    /// Lifetime of the token, in seconds.
     ttl: u64,
 }
 
 impl JwtTokenProvider {
-    /// Create a new provider.
     #[must_use]
     pub(crate) fn new(secret: String, ttl: u64) -> Self {
         Self { secret, ttl }
@@ -135,7 +129,6 @@ mod tests {
     #[tokio::test]
     async fn validate_expired_token_returns_token_expired() -> Result<(), Box<dyn Error>> {
         // Arrange: a correctly signed token that expired one second ago. The
-        // provider allows no grace, so the near expiry pins the leeway.
         let provider = JwtTokenProvider::new("tmptmp".to_owned(), 3600);
         let expired = encode(
             &Header::new(Algorithm::HS256),

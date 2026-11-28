@@ -1,3 +1,5 @@
+//! The `User` use-case factory.
+
 use std::sync::Arc;
 
 use crate::application::port::{
@@ -8,14 +10,11 @@ use crate::application::use_case::{DeleteUser, GetCurrentUser, GetUser, ListUser
 use crate::infrastructure::outbound::file_system::FileSystemStorage;
 use crate::infrastructure::outbound::sqlx::SqlxUnitOfWorkFactory;
 
-/// Builds the User use cases over the shared unit of work factory.
 pub(crate) struct RuntimeUserUseCaseFactory {
-    /// Factory opening the unit of work wrapping the User use cases.
     unit_of_work_factory: Arc<SqlxUnitOfWorkFactory>,
 }
 
 impl RuntimeUserUseCaseFactory {
-    /// Create a new factory.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<SqlxUnitOfWorkFactory>) -> Self {
         Self {
@@ -26,7 +25,6 @@ impl RuntimeUserUseCaseFactory {
 
 impl UserUseCaseFactory for RuntimeUserUseCaseFactory {
     fn delete_user(&self) -> Arc<dyn DeleteUserUseCase> {
-        // The file storage adapter is stateless and rebuilt per accessor.
         Arc::new(DeleteUser::new(
             Arc::clone(&self.unit_of_work_factory),
             Arc::new(FileSystemStorage::new()),

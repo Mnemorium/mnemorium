@@ -1,3 +1,5 @@
+//! The `get_resource_permission` handler: return a resource's permission.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -10,9 +12,6 @@ use crate::infrastructure::inbound::rest::handler::identity::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Return one resource's visibility, owner and grants.
-///
-/// The caller needs `Share` or `ManagePermissions` on the resource.
 #[utoipa::path(
     get,
     operation_id = "get_resource_permission",
@@ -64,6 +63,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "The caller needs `Share` or `ManagePermissions` on the resource.",
     summary = "Return a resource's permission"
 )]
 pub(crate) async fn get_resource_permission(

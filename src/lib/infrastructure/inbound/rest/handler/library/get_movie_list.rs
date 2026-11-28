@@ -1,3 +1,5 @@
+//! The `list_movies` handler: list films.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -13,30 +15,18 @@ use crate::infrastructure::inbound::rest::handler::{DEFAULT_LIMIT, MAX_LIMIT};
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Filters and pagination restricting the returned films.
-///
-/// Every filter is optional; an all-`None` query returns the first page of the
-/// films the caller may see.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct ListMoviesQuery {
-    /// Maximum number of films to return, between 1 and 100.
     #[param(default = 20, minimum = 1, maximum = 100)]
     pub limit: Option<usize>,
-    /// Only return films whose name matches this value.
     pub name: Option<String>,
-    /// Number of matching films to skip before returning the page.
     #[param(default = 0, maximum = 18_446_744_073_709_551_615usize)]
     pub offset: Option<usize>,
 }
 
-/// List the films the caller may discover.
-///
-/// The collection holds the films the caller may `Discover`; a film is not
-/// owned and carries no visibility flag. It is paginated and filterable, and
-/// returned as a HAL collection with navigation and search links.
 #[utoipa::path(
     get,
     operation_id = "list_movies",
@@ -78,6 +68,7 @@ pub(crate) struct ListMoviesQuery {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The collection holds the films the caller may `Discover`; a film is not\nowned and carries no visibility flag. It is paginated and filterable, and\nreturned as a HAL collection with navigation and search links.",
     summary = "List films"
 )]
 pub(crate) async fn get_movie_list(

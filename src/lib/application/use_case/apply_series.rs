@@ -1,3 +1,5 @@
+//! The `ApplySeries` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -14,20 +16,12 @@ use crate::domain::port::{
     VideoMetadataProvider,
 };
 
-/// Use case implementation for applying external metadata to a show.
-///
-/// The write is authoritative for the show's metadata only: the provider
-/// reports no season tree, so the apply creates no season and no episode, and
-/// the cover, seasons and episodes keep their stored values.
 pub(crate) struct ApplySeries<F, P> {
-    /// Configured provider chain, absent when video identification is unavailable.
     metadata_provider: Option<Arc<P>>,
-    /// Factory opening the unit of work wrapping the write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: VideoMetadataProvider> ApplySeries<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, metadata_provider: Option<Arc<P>>) -> Self {
         Self {
@@ -169,7 +163,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }

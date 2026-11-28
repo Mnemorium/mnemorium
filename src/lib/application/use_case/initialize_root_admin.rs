@@ -1,3 +1,5 @@
+//! The `InitializeRootAdmin` use case.
+
 use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
@@ -21,30 +23,21 @@ use crate::domain::port::{
 };
 use crate::domain::service::SetupTokenDeriver;
 
-/// Username granted to the root admin.
 const ROOT_ADMIN_USERNAME: &str = "root";
 
-/// Number of random bytes a setup-grant nonce carries.
 const SETUP_GRANT_NONCE_BYTES: u32 = 32;
 
-/// Use case implementation for initializing the root admin.
 pub(crate) struct InitializeRootAdmin<F, H, G, S> {
-    /// Generator producing random passwords.
     password_generator: Arc<G>,
-    /// Hasher for user passwords.
     password_hasher: Arc<H>,
-    /// Instance pepper the setup token is derived from.
     pepper: String,
-    /// Generator producing the setup-grant nonce.
     secret_generator: Arc<S>,
-    /// Factory opening the unit of work wrapping the initialization.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, H: PasswordHasher, G: PasswordGenerator, S: SecretGenerator>
     InitializeRootAdmin<F, H, G, S>
 {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -120,8 +113,6 @@ where
                         .await
                         .map_err(|error| InitializeRootAdminError::Unknown(error.into()))?
                     else {
-                        // An absent grant means setup already completed (or the
-                        // instance predates the grant): issue nothing.
                         return Ok((false, None));
                     };
                     if grant.consumed_at().is_some() {
@@ -150,9 +141,6 @@ where
                     return Err(InitializeRootAdminError::RevealDisabled);
                 }
 
-                // The generated password is the unusable secret whose hash the
-                // credential holds until setup replaces it; it is discarded
-                // before anything can reveal it.
                 let discarded_password = password_generator
                     .generate()
                     .await
@@ -183,8 +171,6 @@ where
                     .save(pending_user)
                     .await
                     .map_err(|error| InitializeRootAdminError::Unknown(error.into()))?;
-                // The root is a resource like every other account, so a caller
-                // reads it through the decision engine (`REQ-USER-023`).
                 unit_of_work
                     .resources()
                     .create(NewResource {
@@ -233,7 +219,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -242,7 +227,6 @@ where
     }
 }
 
-/// Generate the nonce a fresh grant carries.
 async fn generate_nonce<S: SecretGenerator>(
     generator: &S,
 ) -> Result<String, InitializeRootAdminError> {
@@ -274,7 +258,6 @@ mod tests {
     type UseCase =
         InitializeRootAdmin<TestFactory, MockPasswordHasher, MockPasswordGenerator, MockSecret>;
 
-    /// Secret generator the use case tests drive without randomness.
     struct MockSecret;
 
     impl SecretGenerator for MockSecret {
@@ -286,17 +269,12 @@ mod tests {
         }
     }
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
-    /// Build a use case whose outbound dependencies are mocked.
     fn use_case_with(
         setup: impl FnOnce(
             &mut MockUserRepository,

@@ -1,3 +1,5 @@
+//! The `get_image_file` handler: redirect an image to its stored file.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
@@ -9,11 +11,6 @@ use crate::infrastructure::inbound::rest::handler::asset::{asset_file_href, pars
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference};
 
-/// Redirect the typed image to its backing file.
-///
-/// The alias authorizes exactly like the image representation and then answers
-/// `303 See Other`, so the client continues under the canonical file resource
-/// (`design.md`, "One file resource, typed views over it").
 #[utoipa::path(
     get,
     operation_id = "get_image_file",
@@ -58,6 +55,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriRef
     security(
         ("bearer_auth" = [])
     ),
+    description = "The alias authorizes exactly like the image representation and then answers\n`303 See Other`, so the client continues under the canonical file resource\n(`design.md`, \"One file resource, typed views over it\").",
     summary = "Redirect an image to its stored file"
 )]
 pub(crate) async fn get_image_file(

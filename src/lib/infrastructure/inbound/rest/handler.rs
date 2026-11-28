@@ -1,17 +1,14 @@
+//! The handler tree, the query extractor and the route table.
+
 #![allow(
     clippy::missing_errors_doc,
     reason = "Handler are declared in the OpenAPI spec"
 )]
 
-/// The Asset context endpoints.
 pub(crate) mod asset;
-/// The liveness endpoint.
 mod get_health;
-/// The Identity context endpoints.
 pub(crate) mod identity;
-/// The Library context endpoints.
 pub(crate) mod library;
-/// The User context endpoints.
 pub(crate) mod user;
 
 #[cfg(feature = "api-docs")]
@@ -41,104 +38,60 @@ use crate::infrastructure::inbound::rest::middleware::{LoginRateLimiter, hal_err
 use crate::infrastructure::inbound::rest::{ApiError, AppState, Link, SelfLinks, hal_json};
 use crate::infrastructure::{integral_i64, integral_u64};
 
-/// Wire format of every timestamp representation: RFC 3339 UTC (`REQ-API-017`).
-///
-/// The database columns store naive UTC, so appending `Z` states the truth
-/// without a timezone conversion.
 pub(crate) const TIMESTAMP_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
 
-/// Default number of items a listing returns when `limit` is omitted.
 pub(crate) const DEFAULT_LIMIT: usize = 20;
 
-/// Largest number of items a listing may return.
 pub(crate) const MAX_LIMIT: usize = 100;
 
-/// HAL links exposed by the API index.
-///
-/// The `self` link addresses the index itself; every other relation reaches one
-/// context's entry collection or operation. Item routes are reached from a
-/// representation, so the index never enumerates them. The `credential`
-/// operation is published as a URI template because its identifier is part of
-/// the path the caller must fill.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by the API index.\n\nThe `self` link addresses the index itself; every other relation reaches one\ncontext's entry collection or operation. Item routes are reached from a\nrepresentation, so the index never enumerates them. The `credential`\noperation is published as a URI template because its identifier is part of\nthe path the caller must fill."
+)]
 #[non_exhaustive]
 pub(crate) struct ApiIndexLinks {
-    /// Templated link to the credential operation.
     pub credential: Link,
-    /// Link to the current caller's account.
     pub current_user: Link,
-    /// Link to the stored-file collection.
     pub file: Link,
-    /// Link to the gallery collection.
     pub gallery: Link,
-    /// Link to the liveness probe.
     pub health: Link,
-    /// Link to the login operation.
     pub login: Link,
-    /// Link to the film collection.
     pub movie: Link,
-    /// Link to the music-album collection.
     pub music_album: Link,
-    /// Link to the music-group collection.
     pub music_group: Link,
-    /// Link to the caller's permission summary.
     pub permission: Link,
-    /// Link to the playlist collection.
     pub playlist: Link,
-    /// Link to the registration operation.
     pub register: Link,
-    /// Link to the index itself.
     #[serde(rename = "self")]
     pub self_link: Link,
-    /// Link to the show collection.
     pub series: Link,
-    /// Link to the Root Admin setup operation.
     pub setup: Link,
-    /// Link to the token-regeneration operation.
     pub token: Link,
-    /// Link to the upload operation.
     pub upload: Link,
-    /// Link to the user collection.
     pub user: Link,
 }
 
-/// The public entry point of the API: the one URI a client must know to reach
-/// the surface.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "The public entry point of the API: the one URI a client must know to reach\nthe surface."
+)]
 #[non_exhaustive]
 pub(crate) struct ApiIndexResponse {
-    /// Entry points of the authentication, asset, library and user contexts.
     #[serde(rename = "_links")]
     pub links: ApiIndexLinks,
 }
 
-/// A JSON request body that must be a JSON object.
-///
-/// JSON Schema describes every body DTO as an object, so a sequence is not a
-/// valid representation (serde would otherwise accept one as a positional
-/// struct). JSON Schema also treats a whole-number float such as `1.0` as an
-/// integer, while serde rejects it for an integer field; the extractor
-/// normalises those floats before deserializing.
 pub(crate) struct JsonObject<T>(T);
 
 impl<T> JsonObject<T> {
-    /// Return the request body the extractor deserialized.
     pub(crate) fn into_inner(self) -> T {
         self.0
     }
 }
 
-/// The query a business operation with no query parameters accepts.
-///
-/// Every handler that declares no query parameters extracts this omission-aware
-/// struct, so a parameter the operation does not declare answers `400` rather
-/// than being ignored (`REQ-API-022`). A handler that does take query
-/// parameters declares its own `<Context>Query` instead.
 #[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoParametersQuery {
-    /// No parameter is declared. The skipped marker keeps the type a struct an
-    /// empty query still deserializes into, and is never published.
     #[serde(skip)]
     #[param(ignore)]
     _private: (),
@@ -183,10 +136,6 @@ where
     }
 }
 
-/// Read the public API index.
-///
-/// The index is public and identical for every caller, so a client that knows
-/// only the API base can reach every context by following its links.
 #[utoipa::path(
     get,
     operation_id = "get_api_index",
@@ -201,6 +150,7 @@ where
         ),
     ),
     security(()),
+    description = "The index is public and identical for every caller, so a client that knows\nonly the API base can reach every context by following its links.",
     summary = "Read the API index"
 )]
 pub(crate) async fn get_api_index(_query: Query<NoParametersQuery>) -> Response {
@@ -228,11 +178,6 @@ pub(crate) async fn get_api_index(_query: Query<NoParametersQuery>) -> Response 
     })
 }
 
-/// Convert whole-number floats into integers, recursively.
-///
-/// The conversion only applies when the value is finite, integral and inside
-/// the target range, so a genuinely fractional or out-of-range value still
-/// fails deserialization.
 fn normalise_numbers(value: Value) -> Value {
     match value {
         Value::Number(number) => {
@@ -245,7 +190,7 @@ fn normalise_numbers(value: Value) -> Value {
             if !float.is_finite() || float.fract() != 0.0 {
                 return Value::Number(number);
             }
-            // Strict bounds: an integer literal just outside `i64` is parsed as
+            // important: Strict bounds: an integer literal just outside `i64` is parsed as
             // `f64` and rounds to -2^63 or 2^63. Converting that boundary value
             // would turn an out-of-range integer into a valid one, so leave it
             // for serde to reject. An integral `f64` inside these bounds is
@@ -257,7 +202,6 @@ fn normalise_numbers(value: Value) -> Value {
             {
                 return Value::Number(Number::from(integer));
             }
-            // 2^64 is the exclusive upper bound.
             let u64_bound = 2.0f64.powi(64);
             if float > 0.0
                 && float < u64_bound
@@ -278,26 +222,6 @@ fn normalise_numbers(value: Value) -> Value {
     }
 }
 
-/// Build the application router.
-///
-/// The composition root (`src/lib/app.rs`, `STY-RUST-064`) builds the
-/// process-lifetime adapters and mounts only the router this function returns.
-/// `hal_errors` is applied **last** so it is the outermost layer. It therefore
-/// rewraps every `4xx`/`5xx` the server emits, including the routing fallback
-/// (an unknown or malformed URL) and framework rejections, as the one HAL error
-/// envelope (`REQ-API-008`). It must remain outermost.
-///
-/// The `limiter` is the process-lifetime login rate limiter the composition
-/// root built; it is applied to the `login` route here.
-///
-/// Every route is registered through `utoipa-axum`, so the axum route and the
-/// `OpenAPI` path item come from the handler's `#[utoipa::path]` declaration and
-/// cannot drift. [`crate::infrastructure::inbound::rest::openapi`] assembles
-/// the document from the same registration.
-///
-/// With the `api-docs` feature the documentation is mounted outside the
-/// `/api/v1` API base: the interactive reference at `/doc` and the document
-/// `rest::openapi` assembles, as JSON, at `/doc/openapi.json`.
 pub(crate) fn setup_routes(state: &AppState, limiter: &LoginRateLimiter) -> axum::Router {
     let api: OpenApiRouter<()> = OpenApiRouter::new()
         .routes(routes!(get_health::get_health))
@@ -310,7 +234,7 @@ pub(crate) fn setup_routes(state: &AppState, limiter: &LoginRateLimiter) -> axum
                 .nest("/library", library_routes(state))
                 .nest("/user", user_routes(state)),
         )
-        // The document declares the index at `/`, which resolves to the
+        // important: The document declares the index at `/`, which resolves to the
         // `/api/v1/` form of the server entry. Serve that trailing-slash form
         // too, so a client following the document reaches the index.
         .route("/api/v1/", routing::get(get_api_index));
@@ -321,7 +245,6 @@ pub(crate) fn setup_routes(state: &AppState, limiter: &LoginRateLimiter) -> axum
         .into()
 }
 
-/// Mount the documentation routes the `api-docs` feature carries.
 #[cfg(feature = "api-docs")]
 fn mount_documentation(api: OpenApiRouter<()>) -> OpenApiRouter<()> {
     use crate::infrastructure::inbound::rest::openapi;
@@ -339,7 +262,6 @@ fn mount_documentation(api: OpenApiRouter<()>) -> OpenApiRouter<()> {
     api.merge(OpenApiRouter::from(documentation.merge(specification)))
 }
 
-/// Leave the router as it is: the `api-docs` feature is off.
 #[cfg(not(feature = "api-docs"))]
 fn mount_documentation(api: OpenApiRouter<()>) -> OpenApiRouter<()> {
     api
@@ -359,7 +281,6 @@ mod tests {
     use crate::infrastructure::inbound::rest::middleware::LoginRateLimiter;
     use crate::test_helpers::app_state;
 
-    /// A body whose integer fields must accept the schema's whole-number floats.
     #[derive(Debug, Deserialize, PartialEq)]
     struct Body {
         id: i64,
@@ -381,8 +302,6 @@ mod tests {
         let response = setup_routes(&state, &limiter).oneshot(request).await?;
 
         // Assert: the index is registered under the versioned base, so a
-        // client that knows only `/api/v1` reaches it with or without the
-        // trailing slash the document's root path implies.
         assert_eq!(
             response.status(),
             StatusCode::OK,
@@ -408,10 +327,6 @@ mod tests {
     #[test]
     fn a_whole_float_is_read_exactly_before_normalisation() -> Result<(), Box<dyn Error>> {
         // Arrange
-        // `2251799813685247.0` is exactly representable, but without the
-        // `float_roundtrip` feature the JSON parser reads it as
-        // `2251799813685247.25`, so the normaliser sees a fraction and serde
-        // rejects the integer field.
         let value: Value = serde_json::from_str(r#"{"id":2251799813685247.0,"nested":[]}"#)?;
         // Act
         let body: Body = serde_json::from_value(normalise_numbers(value))?;

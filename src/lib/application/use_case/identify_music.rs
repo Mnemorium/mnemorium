@@ -1,3 +1,5 @@
+//! The `IdentifyMusic` use case.
+
 use crate::domain::model::{Action, ResourceKind, ResourceRef};
 
 use crate::application::authorization::authorize;
@@ -13,23 +15,12 @@ use crate::domain::port::{
     UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for identifying music from a query.
-///
-/// The use case owns the availability rule: with no configured provider it
-/// reports [`IdentifyMusicError::Unavailable`], which is distinct from a search
-/// that ran and found no candidate. It searches once, returns the provider's
-/// candidates in the provider's order and never ranks, persists or logs them.
-/// It is guarded by `ViewMetadata` on the catalogue: the search addresses no catalogue resource,
-/// so a denial conceals the whole surface rather than one album.
 pub(crate) struct IdentifyMusic<F, P> {
-    /// Configured provider, absent when music identification is unavailable.
     metadata_provider: Option<Arc<P>>,
-    /// Factory opening the unit of work wrapping the caller load and the search.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: MusicMetadataProvider> IdentifyMusic<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, metadata_provider: Option<Arc<P>>) -> Self {
         Self {
@@ -75,9 +66,6 @@ where
                     .next()
                     .ok_or(IdentifyMusicError::NoSuchCaller)?;
 
-                // The denial is a security decision the use case owns, so it logs
-                // the catalogued `authz_failed` event (`OBS-002`, `OBS-006`); the
-                // caller still receives the concealed not-found result.
                 authorize(
                     &mut unit_of_work.resources(),
                     &caller,
@@ -109,7 +97,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -131,22 +118,16 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// The caller every test searches for.
     const CALLER_ID: i64 = 1;
 
     type UseCase = IdentifyMusic<TestFactory, MockMusicMetadataProvider>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
-    /// Build a use case over the given caller and permission repositories.
     fn use_case_with(
         users: MockUserRepository,
         resources: MockResourceRepository,
@@ -167,12 +148,6 @@ mod tests {
             use_case: IdentifyMusic::new(factory, provider.map(Arc::new)),
         }
     }
-    /// The query every test searches for.
-    ///
-    /// # Errors
-    ///
-    /// Returns the constructor's error when the title is empty, which no test
-    /// passes.
     #[fixture]
     fn query() -> Result<MusicQuery, Box<dyn Error>> {
         Ok(MusicQuery::try_new(

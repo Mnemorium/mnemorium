@@ -1,3 +1,5 @@
+//! The `post_permission_share` handler: share a resource with a user.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -12,22 +14,15 @@ use crate::infrastructure::inbound::rest::handler::identity::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// One read grant a share requests.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "One read grant a share requests.")]
 #[non_exhaustive]
 pub(crate) struct ShareRequest {
-    /// The user principal the share reaches.
     pub principal: PrincipalPayload,
-    /// The read role the share carries (`VIEWER` or `DOWNLOADER`).
     #[schema(value_type = ShareRoleWire)]
     pub role: String,
 }
 
-/// Add or update one read grant on a resource.
-///
-/// The caller needs `Share` or `ManagePermissions`. Only `Viewer` and
-/// `Downloader` `Allow` grants are accepted; a higher role is an escalation and
-/// is refused.
 #[utoipa::path(
     post,
     operation_id = "post_permission_share",
@@ -86,6 +81,7 @@ pub(crate) struct ShareRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The caller needs `Share` or `ManagePermissions`. Only `Viewer` and\n`Downloader` `Allow` grants are accepted; a higher role is an escalation and\nis refused.",
     summary = "Share a resource with a user"
 )]
 pub(crate) async fn post_permission_share(

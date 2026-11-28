@@ -1,3 +1,5 @@
+//! The `GetUser` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -13,14 +15,11 @@ use crate::domain::port::{
     UserUnitOfWork,
 };
 
-/// Use case implementation for fetching a user by identifier.
 pub(crate) struct GetUser<F> {
-    /// Factory opening the unit of work wrapping the read.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> GetUser<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -105,7 +104,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -127,13 +125,9 @@ mod tests {
 
     type UseCase = GetUser<TestFactory>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
@@ -457,8 +451,6 @@ mod tests {
     async fn user_debug_redacts_personal_data_but_keeps_id_and_role() -> Result<(), Box<dyn Error>>
     {
         // Arrange: the domain model has no test module of its own (`TEST-019`),
-        // so its redaction contract is covered here, as `load_configuration` does
-        // for `Jwt`, `Security` and `Configuration`.
         let user = User::try_new(
             7,
             "alice".to_owned(),

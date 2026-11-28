@@ -1,3 +1,5 @@
+//! The `patch_album` handler: update a music album.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -15,35 +17,28 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Payload to update a music album partially.
-///
-/// An absent field keeps its value; a `null` clears an optional value.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to update a music album partially.\n\nAn absent field keeps its value; a `null` clears an optional value."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchAlbumRequest {
-    /// Identifier of the image holding the album's artwork; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<NumericID>, nullable = true)]
     pub cover_image_id: FieldUpdate<NumericID>,
-    /// Genres of the album; omit to keep them.
     #[schema(min_length = 1)]
     pub genres: Option<Vec<String>>,
-    /// Identifier of the music group the album belongs to.
     #[schema(example = 1)]
     pub music_group_id: Option<NumericID>,
-    /// Name of the album; must not begin or end with whitespace. The submitted
-    /// value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
         pattern = r"^[^\s\u0085](?:[\s\S]*[^\s\u0085])?$"
     )]
     pub name: Option<String>,
-    /// Production type of the album; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<ProductionTypeRequest>, nullable = true)]
     pub production_type: FieldUpdate<ProductionTypeRequest>,
-    /// Date of the release in `YYYY-MM-DD` form; `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(
         value_type = Option<String>,
@@ -55,10 +50,6 @@ pub(crate) struct PatchAlbumRequest {
     pub release_date: FieldUpdate<String>,
 }
 
-/// Update a music album partially.
-///
-/// Updating an album requires `View` and then `EditMetadata` on it.
-/// An absent field keeps its value and a `null` clears an optional value.
 #[utoipa::path(
     patch,
     operation_id = "patch_album",
@@ -133,6 +124,7 @@ pub(crate) struct PatchAlbumRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Updating an album requires `View` and then `EditMetadata` on it.\nAn absent field keeps its value and a `null` clears an optional value.",
     summary = "Update a music album"
 )]
 pub(crate) async fn patch_album(

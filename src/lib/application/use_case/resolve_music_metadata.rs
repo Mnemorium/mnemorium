@@ -1,3 +1,5 @@
+//! The `ResolveMusicMetadata` use case.
+
 use crate::domain::model::{Action, ResourceKind, ResourceRef};
 
 use crate::application::authorization::authorize;
@@ -14,24 +16,12 @@ use crate::domain::port::{
     UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for resolving one music target's metadata.
-///
-/// The use case owns the availability rule: with no configured provider it
-/// reports [`ResolveMusicMetadataError::Unavailable`], which is distinct from a
-/// provider that does not know the target. A reference another provider issued
-/// is [`ResolveMusicMetadataError::UnknownProvider`]. It resolves once through
-/// the configured provider and never persists or logs the target. It is guarded
-/// by `ViewMetadata` on the catalogue: the resolution addresses no catalogue resource, so a
-/// denial conceals the whole surface rather than one album.
 pub(crate) struct ResolveMusicMetadata<F, P> {
-    /// Configured provider, absent when music identification is unavailable.
     metadata_provider: Option<Arc<P>>,
-    /// Factory opening the unit of work wrapping the caller load and the lookup.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, P: MusicMetadataProvider> ResolveMusicMetadata<F, P> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>, metadata_provider: Option<Arc<P>>) -> Self {
         Self {
@@ -83,9 +73,6 @@ where
                     .next()
                     .ok_or(ResolveMusicMetadataError::NoSuchCaller)?;
 
-                // The denial is a security decision the use case owns, so it logs
-                // the catalogued `authz_failed` event (`OBS-002`, `OBS-006`); the
-                // caller still receives the concealed not-found result.
                 authorize(
                     &mut unit_of_work.resources(),
                     &caller,
@@ -120,7 +107,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -146,22 +132,16 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// The caller every test resolves for.
     const CALLER_ID: i64 = 1;
 
     type UseCase = ResolveMusicMetadata<TestFactory, MockMusicMetadataProvider>;
 
-    /// A use case under test together with its transaction-lifecycle flags.
     struct Harness {
-        /// Set when the unit of work is committed.
         committed: Arc<AtomicBool>,
-        /// Set when the unit of work is rolled back.
         rolled_back: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
-    /// The target every test resolves.
     #[fixture]
     fn target() -> MusicTarget {
         MusicTarget::Album(ExternalRef::new(
@@ -170,11 +150,6 @@ mod tests {
         ))
     }
 
-    /// The album document a provider reports for [`target`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the fixture's date is not a calendar date.
     #[fixture]
     fn album() -> Result<MusicMetadata, Box<dyn Error>> {
         Ok(MusicMetadata::Album {
@@ -317,7 +292,6 @@ mod tests {
     async fn resolve_music_metadata_reports_a_reference_another_provider_issued()
     -> Result<(), Box<dyn Error>> {
         // Arrange: the configured provider is MusicBrainz, the target names
-        // another provider.
         let mut provider = (move || -> MockMusicMetadataProvider {
             let mut provider = MockMusicMetadataProvider::new();
             provider

@@ -1,3 +1,5 @@
+//! The `get_gallery` handler: fetch a gallery by identifier.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,7 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{GalleryResponse, pa
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Map a fetch-gallery error to its API error.
 impl From<GetGalleryError> for ApiError {
     fn from(err: GetGalleryError) -> Self {
         match err {
@@ -19,11 +20,6 @@ impl From<GetGalleryError> for ApiError {
     }
 }
 
-/// Fetch a gallery and its items by its identifier.
-///
-/// A caller who may `View` a gallery reads it. A gallery the caller cannot
-/// read answers `404 Not Found`, indistinguishable from a missing one. The
-/// representation carries the gallery and its items, ordered by position.
 #[utoipa::path(
     get,
     operation_id = "get_gallery",
@@ -67,6 +63,7 @@ impl From<GetGalleryError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "A caller who may `View` a gallery reads it. A gallery the caller cannot\nread answers `404 Not Found`, indistinguishable from a missing one. The\nrepresentation carries the gallery and its items, ordered by position.",
     summary = "Fetch a gallery by identifier"
 )]
 pub(crate) async fn get_gallery(

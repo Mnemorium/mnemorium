@@ -1,3 +1,5 @@
+//! The `LoadState` use case.
+
 use std::fmt::Write as _;
 use std::future::Future;
 use std::pin::Pin;
@@ -14,20 +16,10 @@ use crate::domain::port::{
     DatastorePresence, InstanceStateStore, InstanceStateStoreError, SecretGenerator,
 };
 
-/// Use case implementation for loading or creating the instance state.
-///
-/// Mirrors `LoadConfiguration`: one persisted-source port, one environment port
-/// and the composing logic in `execute`. The environment layer's rule is the
-/// state's own — it verifies a persisted state instead of overriding it, and an
-/// absent file is either creation or a hard failure, never "defaults".
 pub(crate) struct LoadState<S, G, D, P> {
-    /// Probe deciding whether the datastore already exists.
     datastore_presence: Arc<P>,
-    /// Store holding the persisted state.
     instance_state_store: Arc<S>,
-    /// Generator producing random secrets when no seed is supplied.
     secret_generator: Arc<G>,
-    /// Source of the creation seeds supplied by the environment.
     seed_source: Arc<D>,
 }
 
@@ -38,12 +30,6 @@ where
     D: StateSeedSource,
     P: DatastorePresence,
 {
-    /// Create and persist the state for a genuinely new instance.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a secret cannot be generated, when the generated
-    /// value fails validation, or when the store cannot persist it.
     async fn create(
         &self,
         pepper_seed: Option<&str>,
@@ -60,7 +46,6 @@ where
         Ok((state, pepper_generated, jwt_secret_generated))
     }
 
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         instance_state_store: Arc<S>,
@@ -76,14 +61,6 @@ where
         }
     }
 
-    /// Resolve one secret: the environment seed when present, a fresh random
-    /// value otherwise.
-    ///
-    /// Returns the secret and whether it was generated.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LoadStateError::Unknown`] when the generator fails.
     async fn resolve_secret(&self, seed: Option<&str>) -> Result<(String, bool), LoadStateError> {
         if let Some(value) = seed {
             return Ok((value.to_owned(), false));
@@ -100,13 +77,6 @@ where
         Ok((encoded, true))
     }
 
-    /// Verify a supplied seed equals the persisted secret.
-    ///
-    /// The rejection names the variable, never either value (`OBS-004`).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LoadStateError::SeedMismatch`] when the two differ.
     fn verify_seed(
         seed: Option<&str>,
         persisted: &str,
@@ -131,7 +101,7 @@ where
     ) -> Pin<Box<dyn Future<Output = Result<LoadStateResponse, LoadStateError>> + Send + 'future>>
     {
         Box::pin(async move {
-            // The check runs first: a failure to tell whether the datastore
+            // important: The check runs first: a failure to tell whether the datastore
             // exists must never reach creation, or a lost state file would be
             // replaced beside a live datastore. The port reports an unreadable
             // path as an error, so it fails startup instead of reading as a
@@ -164,8 +134,6 @@ where
                     )?;
                     Ok(LoadStateResponse::new(state, false, false, false))
                 }
-                // A datastore without state means the state was lost; a
-                // replacement would silently invalidate every password hash.
                 None if datastore_exists => Err(LoadStateError::StateMissing),
                 None => {
                     let (state, pepper_generated, jwt_secret_generated) = self
@@ -183,7 +151,6 @@ where
     }
 }
 
-/// Map an adapter failure onto the use-case error.
 fn map_store_error(error: InstanceStateStoreError) -> LoadStateError {
     match error {
         InstanceStateStoreError::Conflict | InstanceStateStoreError::OperationFailed(_) => {
@@ -197,12 +164,6 @@ fn map_store_error(error: InstanceStateStoreError) -> LoadStateError {
     }
 }
 
-/// Validate an optional seed is a 64-character hexadecimal string.
-///
-/// # Errors
-///
-/// Returns [`LoadStateError::InvalidSeed`] naming the variable when the seed is
-/// present but malformed. The value itself never reaches the error.
 fn validate_seed(seed: Option<&str>, variable: &'static str) -> Result<(), LoadStateError> {
     let is_hex = seed.is_some_and(|value| {
         value.len() == SECRET_HEX_LENGTH
@@ -241,15 +202,11 @@ mod tests {
         MockDatastorePresence,
     >;
 
-    /// Record what the use case hands to `save`.
     type Saved = Arc<Mutex<Option<InstanceState>>>;
 
-    /// The seeds a test supplies to the use case.
     #[derive(Default)]
     struct TestSeeds {
-        /// Signing secret supplied by the test.
         jwt_secret: Option<String>,
-        /// Pepper supplied by the test.
         pepper: Option<String>,
     }
 
@@ -263,11 +220,8 @@ mod tests {
         }
     }
 
-    /// Seed source returning the values a test supplied.
     struct TestSeedSource {
-        /// Failure the source reports instead of the seeds.
         failure: bool,
-        /// Seeds the source reports.
         seeds: TestSeeds,
     }
 
@@ -291,12 +245,10 @@ mod tests {
         }
     }
 
-    /// A 64-character hexadecimal string.
     fn hex64(character: char) -> String {
         repeat_n(character, 64).collect()
     }
 
-    /// A persisted state.
     #[fixture]
     fn state() -> Result<InstanceState, Box<dyn Error>> {
         Ok(InstanceState::try_new(

@@ -1,25 +1,17 @@
-/// Error returned when validating a country-of-origin code.
+//! The `CountryCode` domain service.
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum CountryCodeError {
-    /// The value is not exactly two ASCII letters.
     #[error("a country code must be exactly two ASCII letters")]
     Invalid,
 }
 
-/// Domain service enforcing the ISO 3166-1 alpha-2 country code shape.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct CountryCode;
 
 impl CountryCode {
-    /// Validate `value` as an ISO 3166-1 alpha-2 code, returning its uppercase
-    /// form.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CountryCodeError::Invalid`] when `value` is not exactly two
-    /// ASCII letters.
     pub(crate) fn validate(value: &str) -> Result<String, CountryCodeError> {
         if value.len() != 2
             || !value

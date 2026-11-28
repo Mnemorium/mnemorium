@@ -1,3 +1,5 @@
+//! The `Identity` use-case factory.
+
 use std::sync::Arc;
 
 use crate::application::port::{
@@ -17,28 +19,15 @@ use crate::infrastructure::outbound::{
     KeyedLoginAttemptLimiter, LoginAttemptLimit, SetupAttemptLimit,
 };
 
-/// Builds the Identity use cases from the immutable configuration and identity.
-///
-/// Every accessor rebuilds the configuration-derived adapters and wraps the
-/// process-lifetime account limit in a fresh login limiter. The pepper and the
-/// signing secret come from the immutable instance identity, so building the
-/// password hasher from them once per use case is correct; the token lifetime
-/// still comes from the configuration.
 pub(crate) struct RuntimeIdentityUseCaseFactory {
-    /// Immutable application configuration.
     configuration: Arc<Configuration>,
-    /// Immutable instance identity carrying the secrets.
     instance_state: Arc<InstanceState>,
-    /// Process-lifetime limiter counting login attempts per account.
     login_attempt_limit: Arc<LoginAttemptLimit>,
-    /// Process-lifetime limiter counting setup attempts.
     setup_attempt_limit: Arc<SetupAttemptLimit>,
-    /// Factory opening the unit of work wrapping the Identity use cases.
     unit_of_work_factory: Arc<SqlxUnitOfWorkFactory>,
 }
 
 impl RuntimeIdentityUseCaseFactory {
-    /// Create a new factory.
     #[must_use]
     pub(crate) fn new(
         configuration: Arc<Configuration>,
@@ -56,14 +45,12 @@ impl RuntimeIdentityUseCaseFactory {
         }
     }
 
-    /// Build the password hasher from the instance pepper.
     fn password_hasher(&self) -> Arc<Argon2PasswordHasher> {
         Arc::new(Argon2PasswordHasher::new(
             self.instance_state.pepper().as_bytes().to_vec(),
         ))
     }
 
-    /// Build the token provider from the identity and the configured lifetime.
     fn token_provider(&self) -> Arc<JwtTokenProvider> {
         Arc::new(JwtTokenProvider::new(
             self.instance_state.jwt_secret().to_owned(),

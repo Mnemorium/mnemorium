@@ -1,3 +1,5 @@
+//! The SQLite `File` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::NumericID;
@@ -8,14 +10,11 @@ use crate::domain::port::{FileFilter, FileRepository, RepositoryError};
 
 use super::model::{File as SqlxFile, FileWithOwner as SqlxFileWithOwner};
 
-/// Repository persisting files, backed by a `SQLite` transaction.
 pub(crate) struct SqlxFileRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxFileRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -260,7 +259,7 @@ impl FileRepository for SqlxFileRepository<'_> {
         if let Some(user_id) = filter.user_id {
             push_filter(&mut first, &mut builder, "f.user_id = ", user_id);
         }
-        // A collection pages this read, so the order must be total: the
+        // important: A collection pages this read, so the order must be total: the
         // identifier is the one key every file row carries.
         builder.push(" ORDER BY f.file_id");
 
@@ -273,7 +272,6 @@ impl FileRepository for SqlxFileRepository<'_> {
     }
 }
 
-/// Append a `WHERE`/`AND`-separated query filter condition to `builder`.
 fn push_filter<'value, T>(
     first: &mut bool,
     builder: &mut QueryBuilder<Sqlite>,
@@ -292,7 +290,6 @@ fn push_filter<'value, T>(
     builder.push_bind(value);
 }
 
-/// Map a persisted file row back to the domain model.
 fn domain_file(row: SqlxFile) -> Result<File, RepositoryError> {
     let integrity_hash = row
         .integrity_hash
@@ -317,13 +314,9 @@ fn domain_file(row: SqlxFile) -> Result<File, RepositoryError> {
     .map_err(|_| RepositoryError::DataIntegrityViolation)
 }
 
-/// Map a persisted file row and its owner back to the domain model.
 fn domain_file_with_owner(row: SqlxFileWithOwner) -> Result<File, RepositoryError> {
     let owner = match row.owner_kind.as_deref() {
-        // An unreferenced file is an orphan asset.
         None => None,
-        // Shared catalogue art belongs to the library, not to one aggregate; the
-        // owner identifier the join carries is meaningless for it.
         Some("LIBRARY") => Some(AssetOwner::Library),
         Some(kind) => {
             let resource_kind =
@@ -356,14 +349,10 @@ mod tests {
     use tokio::sync::Barrier;
     use tokio::task::JoinSet;
 
-    /// `SQLite` extended result code for a writer that found the lock held
-    /// (`SQLITE_BUSY`).
     const SQLITE_BUSY: &str = "5";
 
-    /// How many units of work contend for the single `SQLite` writer.
     const WRITERS: usize = 8;
 
-    /// Build a pending file with the given digest, path and owner.
     fn file(
         id: i64,
         path: &str,
@@ -384,7 +373,6 @@ mod tests {
         )?)
     }
 
-    /// Build a scanned file with no digest.
     fn scanned(id: i64, path: &str, user_id: i64) -> Result<File, Box<dyn Error>> {
         Ok(File::try_new(
             id,
@@ -400,7 +388,6 @@ mod tests {
         )?)
     }
 
-    /// Fixture modification instant.
     #[fixture]
     fn modified_at() -> Result<NaiveDateTime, Box<dyn Error>> {
         Ok(NaiveDateTime::parse_from_str(
@@ -551,7 +538,6 @@ mod tests {
             .await;
 
         // Assert: `fk_image_file` crosses a bounded-context boundary and does
-        // not cascade (`ARCH-004`, `PERS-020`), so the delete is rejected.
         assert!(matches!(
             result,
             Err(RepositoryError::DataIntegrityViolation)
@@ -586,7 +572,6 @@ mod tests {
             .await?;
 
         // Assert: a media removal addresses the row it read the stored path from,
-        // so the identifier filter must select exactly that row.
         assert_eq!(found, vec![first]);
         Ok(())
     }
@@ -594,7 +579,6 @@ mod tests {
     #[tokio::test]
     async fn search_returns_files_in_identifier_order() -> Result<(), Box<dyn Error>> {
         // Arrange: the paths sort against the identifier order, so the assertion
-        // proves the order rather than the insertion sequence.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         let mut repository = SqlxFileRepository::new(&mut transaction);
@@ -614,7 +598,6 @@ mod tests {
         let found = repository.search(&FileFilter::default()).await?;
 
         // Assert: the stored-file collection pages this read, so its order is
-        // total and independent of the path.
         assert_eq!(
             found.iter().map(File::id).collect::<Vec<NumericID>>(),
             vec![first.id(), second.id()]

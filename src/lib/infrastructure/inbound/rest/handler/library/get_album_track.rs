@@ -1,3 +1,5 @@
+//! The `get_album_track` handler: fetch a music track.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -10,11 +12,6 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one track of one medium of a music album by its indexes.
-///
-/// Any authenticated caller may read a track; the album is not owned and carries
-/// no visibility flag. The track is scoped to the album and medium named in the
-/// path, so a track of another album or medium is reported as missing.
 #[utoipa::path(
     get,
     operation_id = "get_album_track",
@@ -66,6 +63,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may read a track; the album is not owned and carries\nno visibility flag. The track is scoped to the album and medium named in the\npath, so a track of another album or medium is reported as missing.",
     summary = "Fetch a music track"
 )]
 pub(crate) async fn get_album_track(

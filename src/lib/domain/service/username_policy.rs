@@ -1,47 +1,27 @@
-/// Minimum number of characters allowed in a username.
+//! The `UsernamePolicy` domain service.
+
 pub(crate) const MIN_USERNAME_LENGTH: usize = 4;
 
-/// Maximum number of characters allowed in a username.
 pub(crate) const MAX_USERNAME_LENGTH: usize = 100;
 
-/// Error returned when validating a username.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum UsernamePolicyError {
-    /// The username contains a NUL character.
     #[error("username must not contain a NUL character")]
     ContainsNul,
-    /// The username contains whitespace anywhere.
     #[error("username must not contain whitespace")]
     ContainsWhitespace,
-    /// The username is longer than [`MAX_USERNAME_LENGTH`].
     #[error("username must be at most {MAX_USERNAME_LENGTH} characters long")]
     TooLong,
-    /// The username is shorter than [`MIN_USERNAME_LENGTH`].
     #[error("username must be at least {MIN_USERNAME_LENGTH} characters long")]
     TooShort,
 }
 
-/// Domain service enforcing the username policy.
-///
-/// The policy validates; it never repairs. A value that breaks a rule is
-/// rejected, and a value that satisfies every rule is stored exactly as
-/// submitted — never trimmed, lowercased or otherwise normalized.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct UsernamePolicy;
 
 impl UsernamePolicy {
-    /// Validate `username` against the policy.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`UsernamePolicyError::TooShort`] or
-    /// [`UsernamePolicyError::TooLong`] when the character count is outside
-    /// `MIN_USERNAME_LENGTH..=MAX_USERNAME_LENGTH`,
-    /// [`UsernamePolicyError::ContainsNul`] when the value contains a NUL
-    /// character, and [`UsernamePolicyError::ContainsWhitespace`] when any
-    /// character is whitespace.
     pub(crate) fn validate(username: &str) -> Result<(), UsernamePolicyError> {
         let length = username.chars().count();
         if length < MIN_USERNAME_LENGTH {
@@ -50,7 +30,7 @@ impl UsernamePolicy {
         if length > MAX_USERNAME_LENGTH {
             return Err(UsernamePolicyError::TooLong);
         }
-        // The datastore measures a text value up to its first NUL, so a value
+        // important: The datastore measures a text value up to its first NUL, so a value
         // carrying one cannot satisfy the same length rule it was validated
         // against. The policy rejects it rather than letting storage disagree.
         if username.contains('\0') {

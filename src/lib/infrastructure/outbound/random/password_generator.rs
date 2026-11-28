@@ -1,3 +1,5 @@
+//! The random password generator.
+
 use std::future::{Future, ready};
 
 use rand::RngExt as _;
@@ -6,17 +8,13 @@ use rand::seq::IndexedRandom as _;
 
 use crate::domain::port::{PasswordGenerator, PasswordGeneratorError};
 
-/// Length of generated passwords.
 const PASSWORD_LENGTH: usize = 20;
 
-/// Symbols guaranteed to be present in generated passwords.
 const SYMBOLS: &[u8] = b"!@#$%^&*()-_=+";
 
-/// Password generator producing random, policy-compliant passwords.
 pub(crate) struct RandomPasswordGenerator;
 
 impl RandomPasswordGenerator {
-    /// Create a new password generator.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self

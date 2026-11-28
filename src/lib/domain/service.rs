@@ -1,17 +1,12 @@
-/// The resource-and-grant decision engine.
+//! The domain services.
+
 mod authorization_engine;
-/// The country-of-origin code validation policy.
 mod country_code;
-/// The interpreter turning a file name into media queries.
 mod media_name_interpreter;
-/// The shared name validation policy.
 mod name_policy;
-/// The password strength policy.
 mod password_policy;
 mod release_order;
-/// The Root Admin setup-token derivation service.
 mod setup_token;
-/// The username validation policy.
 mod username_policy;
 
 pub(crate) use self::authorization_engine::{

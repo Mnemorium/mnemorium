@@ -1,3 +1,5 @@
+//! The `post_gallery_item` handler: add an item to a gallery.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -13,32 +15,16 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to add one of the caller's media to a gallery.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to add one of the caller's media to a gallery.")]
 #[non_exhaustive]
 pub(crate) struct PostGalleryItemRequest {
-    /// Identifier of the backing file of the medium to add.
-    ///
-    /// The upload-completion response (`POST /asset/upload/{id}/complete`)
-    /// exposes this backing file identifier. The created item's response
-    /// reports the resolved medium's own identifier separately.
     pub media_id: NumericID,
-    /// Kind of the medium to add.
-    // The raw wire value is validated by the handler so a value outside the
-    // discrete list is classified as `enum_validation_failed` (`OBS-006`)
-    // rather than a generic deserialization failure.
     #[serde(rename = "type")]
     #[schema(value_type = GalleryItemType)]
     pub media_type: String,
 }
 
-/// Map an add-gallery-item error to its API error.
-///
-/// The missing and the unowned medium are one client-visible outcome: a medium
-/// the caller does not own is indistinguishable from one that does not exist
-/// (`REQ-API-013`). Both fail the `media_id` body value and answer `422` with one
-/// stable, server-authored message (`STY-RUST-121`, `REQ-API-011`); `404` stays for the
-/// URI-addressed gallery and `403` for the gallery-permission outcome.
 impl From<AddGalleryItemError> for ApiError {
     fn from(err: AddGalleryItemError) -> Self {
         match err {
@@ -58,14 +44,6 @@ impl From<AddGalleryItemError> for ApiError {
     }
 }
 
-/// Add one of the caller's media to a gallery.
-///
-/// Any authenticated caller may add an item to a public gallery; a private
-/// gallery accepts items from its owner and the Root Admin only. A caller may
-/// only add media it owns, unless it is the Root Admin. The request carries the
-/// medium's backing file identifier, as exposed by upload completion; the item
-/// response reports the resolved medium identifier separately. A medium already
-/// in a gallery is rejected with `409`.
 #[utoipa::path(
     post,
     operation_id = "post_gallery_item",
@@ -143,6 +121,7 @@ impl From<AddGalleryItemError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may add an item to a public gallery; a private\ngallery accepts items from its owner and the Root Admin only. A caller may\nonly add media it owns, unless it is the Root Admin. The request carries the\nmedium's backing file identifier, as exposed by upload completion; the item\nresponse reports the resolved medium identifier separately. A medium already\nin a gallery is rejected with `409`.",
     summary = "Add an item to a gallery"
 )]
 pub(crate) async fn post_gallery_item(

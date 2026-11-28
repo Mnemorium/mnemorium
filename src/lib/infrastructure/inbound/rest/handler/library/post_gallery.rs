@@ -1,3 +1,5 @@
+//! The `post_gallery` handler: create a gallery.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -10,18 +12,12 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create a gallery owned by the caller.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create a gallery owned by the caller.")]
 #[non_exhaustive]
 pub(crate) struct PostGalleryRequest {
-    /// Whether any authenticated user may read the gallery.
-    ///
-    /// A public gallery grants the viewer actions; it grants no edit, delete or
-    /// share, which still need a grant.
     #[serde(default)]
     pub is_public: bool,
-    /// Name of the gallery; must not begin or end with whitespace. The
-    /// submitted value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
@@ -30,7 +26,6 @@ pub(crate) struct PostGalleryRequest {
     pub name: String,
 }
 
-/// Map a create-gallery error to its API error.
 impl From<CreateGalleryError> for ApiError {
     fn from(err: CreateGalleryError) -> Self {
         match err {
@@ -45,13 +40,6 @@ impl From<CreateGalleryError> for ApiError {
     }
 }
 
-/// Create a gallery owned by the caller.
-///
-/// A caller the `CreateChild` action on `GALLERY_COLLECTION` admits creates a
-/// gallery. The name is required, at most 100 characters long and must not begin or end
-/// with whitespace;
-/// `is_public` defaults to `false` and selects a public or private gallery.
-/// Public grants the viewer actions only, never moderation.
 #[utoipa::path(
     post,
     operation_id = "post_gallery",
@@ -120,6 +108,7 @@ impl From<CreateGalleryError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "A caller the `CreateChild` action on `GALLERY_COLLECTION` admits creates a\ngallery. The name is required, at most 100 characters long and must not begin or end\nwith whitespace;\n`is_public` defaults to `false` and selects a public or private gallery.\nPublic grants the viewer actions only, never moderation.",
     summary = "Create a gallery"
 )]
 pub(crate) async fn post_gallery(

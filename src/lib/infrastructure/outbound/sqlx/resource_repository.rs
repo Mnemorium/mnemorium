@@ -1,3 +1,5 @@
+//! The SQLite `Resource` repository adapter.
+
 use std::collections::{HashMap, HashSet};
 use std::iter;
 
@@ -15,22 +17,13 @@ use super::error_mapping::stored_data_invalid;
 use super::model::{GrantRow, RelationEdgeRow, RelationRow, ResourceRow};
 use super::query_filter::push_filter;
 
-/// Addresses one batched resolution hands a single statement.
-///
-/// The statement binds two variables per address, and `SQLite` caps a
-/// statement at 32 766, so a collection larger than this is resolved in
-/// successive batches rather than one oversized query.
 const SEARCH_MANY_CHUNK: usize = 1_000;
 
-/// Repository reading the resource graph and persisting its grants, backed by a
-/// `SQLite` transaction.
 pub(crate) struct SqlxResourceRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxResourceRepository<'transaction> {
-    /// Load the resources `addresses` name, one statement for the set.
     async fn addressed_resources(
         &mut self,
         addresses: &[ResourceRef],
@@ -53,7 +46,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         rows.iter().map(stored_resource).collect()
     }
 
-    /// Load the ancestors of `resource`, nearest first.
     async fn ancestors(&mut self, resource: &Resource) -> Result<Vec<Resource>, RepositoryError> {
         let mut ancestors = Vec::new();
         let mut visited = HashSet::new();
@@ -71,7 +63,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         Ok(ancestors)
     }
 
-    /// Load one resource row by its surrogate identifier.
     async fn by_id(&mut self, resource_id: NumericID) -> Result<Option<Resource>, RepositoryError> {
         let row = sqlx::query_as::<_, ResourceRow>(
             "SELECT resource_id, kind, entity_id, owner_id, auth_parent_id, visibility
@@ -83,8 +74,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         row.as_ref().map(stored_resource).transpose()
     }
 
-    /// Load the grants that apply to `caller` on `seed_ids` or their ancestors,
-    /// grouped by the resource they sit on and ordered by identifier.
     async fn grants_in_closure(
         &mut self,
         seed_ids: &[NumericID],
@@ -129,7 +118,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         Ok(grants)
     }
 
-    /// Load the grants stored on `resource_ids` that apply to `caller`.
     async fn grants_on(
         &mut self,
         resource_ids: &[NumericID],
@@ -161,7 +149,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         Ok(grants)
     }
 
-    /// Load the resources matching `filter`, ordered by identifier.
     async fn matching_resources(
         &mut self,
         filter: &ResourceFilter,
@@ -178,13 +165,11 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         rows.iter().map(stored_resource).collect()
     }
 
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
     }
 
-    /// Load the relation edges that point at `resource_ids`.
     async fn relation_edges(
         &mut self,
         resource_ids: &[NumericID],
@@ -205,7 +190,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         Ok(rows)
     }
 
-    /// Load the relation containers that reference `resource`.
     async fn relation_sources(
         &mut self,
         resource: &Resource,
@@ -237,7 +221,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         Ok(sources)
     }
 
-    /// Resolve an address to its resource identifier.
     async fn resolve(
         &mut self,
         address: ResourceRef,
@@ -252,10 +235,6 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
         Ok(row.map(|(id,)| id))
     }
 
-    /// Load `seed_ids` and every ancestor they reach, keyed by identifier.
-    ///
-    /// One recursive walk replaces the parent-by-parent reads [`ancestors`]
-    /// performs, which repeat the same shared containers for every sibling.
     async fn resource_closure(
         &mut self,
         seed_ids: &[NumericID],
@@ -459,7 +438,6 @@ impl ResourceRepository for SqlxResourceRepository<'_> {
     }
 }
 
-/// Insert one grant and return its stored row.
 pub(crate) async fn insert_grant(
     transaction: &mut Transaction<'static, Sqlite>,
     grant: Grant,
@@ -489,13 +467,6 @@ pub(crate) async fn insert_grant(
     stored_grant(row)
 }
 
-/// Append `filter` as equality clauses on `resource`.
-///
-/// `WHERE 1 = 1` keeps every following clause an `AND`, so `push_filter` applies
-/// uniformly; `SQLite` folds the constant away and still picks the index. The
-/// `(?1 IS NULL OR …)` shape this replaces could not: a parameter compared
-/// against `NULL` hides the column from the planner, so every authorization
-/// decision scanned the whole table.
 fn push_resource_predicate(builder: &mut QueryBuilder<Sqlite>, filter: &ResourceFilter) {
     builder.push(" WHERE 1 = 1");
     let mut first = false;
@@ -516,11 +487,6 @@ fn push_resource_predicate(builder: &mut QueryBuilder<Sqlite>, filter: &Resource
     }
 }
 
-/// Build the ancestor chain of `resource` from an already-loaded closure,
-/// nearest first.
-///
-/// A chain longer than [`MAX_AUTHORIZATION_DEPTH`], a cycle and a missing parent
-/// are stored-data failures, exactly as they are on the row-by-row path.
 fn ancestors_from(
     closure: &HashMap<NumericID, Resource>,
     resource: &Resource,
@@ -541,7 +507,6 @@ fn ancestors_from(
     Ok(ancestors)
 }
 
-/// Collect the grants that sit on `resource` or one of its ancestors.
 fn chain_grants(
     grants: &HashMap<NumericID, Vec<Grant>>,
     resource: &Resource,
@@ -558,8 +523,6 @@ fn chain_grants(
     chain
 }
 
-/// Build the relation containers that reference `resource` from the batched
-/// edge, resource and grant sets.
 fn relation_sources_from(
     closure: &HashMap<NumericID, Resource>,
     grants: &HashMap<NumericID, Vec<Grant>>,
@@ -587,7 +550,6 @@ fn relation_sources_from(
     Ok(sources)
 }
 
-/// Convert a stored resource row into the domain model.
 fn stored_resource(row: &ResourceRow) -> Result<Resource, RepositoryError> {
     let Some(kind) = ResourceKind::from_wire(&row.kind) else {
         return Err(stored_data_invalid("resource_kind"));
@@ -605,7 +567,6 @@ fn stored_resource(row: &ResourceRow) -> Result<Resource, RepositoryError> {
     ))
 }
 
-/// Convert a stored grant row into the domain model.
 pub(crate) fn stored_grant(row: GrantRow) -> Result<Grant, RepositoryError> {
     let Some(role) = ResourceRole::from_wire(&row.role) else {
         return Err(stored_data_invalid("grant_role"));
@@ -812,7 +773,6 @@ mod tests {
                     Visibility::Public,
                 )
                 .await?;
-            // The seeded default gallery keeps its immutable flag.
             repository
                 .set_visibility(
                     ResourceRef::new(ResourceKind::Gallery, 0),
@@ -1020,8 +980,6 @@ mod tests {
         #[case] filter: ResourceFilter,
     ) -> Result<(), Box<dyn Error>> {
         // Arrange: a table the planner has no reason to scan, and no `ANALYZE`
-        // statistics to bias it either way. The migration backfills a gallery
-        // resource per seeded gallery, so the synthetic rows start above it.
         let mut transaction = begin_transaction().await?;
         sqlx::query(
             "WITH RECURSIVE seed(entity_id) AS (
@@ -1064,8 +1022,6 @@ mod tests {
         Ok(())
     }
 
-    /// Reduce an access to the identifiers a decision reads, so two reads are
-    /// comparable without depending on how each built its values.
     fn access_shape(
         access: &ResourceAccess,
     ) -> (NumericID, Vec<NumericID>, Vec<NumericID>, Vec<NumericID>) {
@@ -1088,7 +1044,6 @@ mod tests {
     #[tokio::test]
     async fn the_batched_read_matches_the_row_by_row_read() -> Result<(), Box<dyn Error>> {
         // Arrange: a gallery under the seeded library, a grant on it, and a
-        // playlist that references it through a relation.
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 5).await?;
         let mut repository = SqlxResourceRepository::new(&mut transaction);

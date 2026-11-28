@@ -1,3 +1,5 @@
+//! The media-ingest driver: the startup scan and the filesystem observer.
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -19,30 +21,15 @@ use crate::domain::port::{MediaEntry, MediaSource};
 use crate::infrastructure::outbound::file_system::LocalMediaSource;
 use crate::infrastructure::outbound::notify::NotifyMediaChangeSource;
 
-/// How long a path must keep the same size and modification instant before it is
-/// processed.
 const DEFAULT_STABILITY_INTERVAL: Duration = Duration::from_millis(100);
 
-/// How long a path may keep changing before the observer gives up on it.
 const DEFAULT_STABILITY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Runtime driving the startup scan and the change observer.
-///
-/// Both drivers build the same ingest use case from the Library factory, so the
-/// startup walk stays the authority and the observer is an accelerator. A path
-/// observed as created is held until its size and modification instant stop
-/// changing, because the kernel reports a creation long before the bytes are all
-/// there.
 struct MediaIngestRuntime<S> {
-    /// Source delivering observed changes.
     changes: Arc<dyn MediaChangeSource>,
-    /// Factory building the use case reconciling the library root.
     factory: Arc<dyn LibraryUseCaseFactory>,
-    /// Source reading the metadata the stability gate compares.
     media_source: Arc<S>,
-    /// Interval between two stability samples.
     stability_interval: Duration,
-    /// Bound on how long a path may keep changing.
     stability_timeout: Duration,
 }
 
@@ -50,8 +37,6 @@ impl<S> MediaIngestRuntime<S>
 where
     S: MediaSource,
 {
-    /// Run one ingest request, reporting a failure without stopping the
-    /// observer.
     async fn apply(&self, request: IngestRequest) {
         if self
             .factory
@@ -69,12 +54,6 @@ where
         }
     }
 
-    /// Wait until `path`'s size and modification instant stop changing.
-    ///
-    /// Returns the stable entry, or `None` when the file vanished or kept
-    /// changing past [`MediaIngestRuntime::stability_timeout`]. A deadline the
-    /// clock cannot represent also yields `None`, so the gate gives up on the
-    /// path rather than panicking.
     async fn await_stable(&self, path: &str) -> Option<MediaEntry> {
         let deadline = Instant::now().checked_add(self.stability_timeout)?;
         let mut previous: Option<MediaEntry> = None;
@@ -93,7 +72,6 @@ where
         }
     }
 
-    /// Dispatch one observed change through the ingest use case.
     async fn dispatch(&self, change: MediaChange) {
         match change {
             MediaChange::Created(path) => {
@@ -110,7 +88,6 @@ where
         }
     }
 
-    /// Create a runtime with the production stability windows.
     #[must_use]
     pub(crate) fn new(
         factory: Arc<dyn LibraryUseCaseFactory>,
@@ -126,11 +103,9 @@ where
         )
     }
 
-    /// Run the change observer until `shutdown` is signalled or the source
-    /// cannot deliver any further change.
     async fn observe(&self, mut shutdown: watch::Receiver<bool>) {
         loop {
-            // One warning per degraded condition; the startup scan remains the
+            // important: One warning per degraded condition; the startup scan remains the
             // mechanism of record. The emission sits outside the `select!` so
             // `check_obs_006` can see it.
             let fault = tokio::select! {
@@ -170,10 +145,6 @@ where
         }
     }
 
-    /// Run the startup scan until it finishes or `shutdown` is signalled.
-    ///
-    /// Cancelling the future drops the in-flight unit of work, which rolls it
-    /// back; nothing is committed for the interrupted file.
     pub(crate) async fn scan(&self, mut shutdown: watch::Receiver<bool>) {
         let ingest = self.factory.ingest_media();
         let result = tokio::select! {
@@ -190,7 +161,6 @@ where
         }
     }
 
-    /// Create a runtime with explicit stability windows.
     #[must_use]
     fn with_windows(
         factory: Arc<dyn LibraryUseCaseFactory>,
@@ -209,21 +179,13 @@ where
     }
 }
 
-/// Long-lived driver of the library ingest.
-///
-/// The runner builds the filesystem adapters, warns once when the mount is
-/// absent, and spawns the scan and the observer on background tasks.
 pub(crate) struct MediaIngestRunner {
-    /// Factory building the use case reconciling the library root.
     factory: Arc<dyn LibraryUseCaseFactory>,
-    /// Whether the library root exists at startup.
     media_root_present: bool,
-    /// Bound on how long the scan waits for an absent root, in seconds.
     media_root_wait: Duration,
 }
 
 impl MediaIngestRunner {
-    /// Create a runner over the Library use-case factory.
     #[must_use]
     pub(crate) fn new(
         factory: Arc<dyn LibraryUseCaseFactory>,
@@ -237,7 +199,6 @@ impl MediaIngestRunner {
         }
     }
 
-    /// Warn when the mount is absent, then start the scan and the observer.
     #[must_use]
     pub(crate) fn start(self) -> MediaIngestTasks {
         if !self.media_root_present {
@@ -251,12 +212,10 @@ impl MediaIngestRunner {
             if self.media_root_present {
                 match NotifyMediaChangeSource::new(&media_root()) {
                     Ok(source) => (Arc::new(source), true),
-                    // The adapter already reported the failed registration and
-                    // the startup scan remains the mechanism of record.
                     Err(_error) => (Arc::new(StoppedMediaChangeSource), false),
                 }
             } else {
-                // There is nothing to watch. The runner already warned about the
+                // important: There is nothing to watch. The runner already warned about the
                 // absent root, so registering the watch would only duplicate
                 // that warning and fail.
                 (Arc::new(StoppedMediaChangeSource), false)
@@ -268,7 +227,7 @@ impl MediaIngestRunner {
         let media_root_present = self.media_root_present;
         let media_root_wait = self.media_root_wait;
         let scan = tokio::spawn(async move {
-            // A root that may still be mounting is given the configured window
+            // important: A root that may still be mounting is given the configured window
             // before the reconciliation treats the library as empty. The wait
             // runs in this background task, so readiness never depends on it.
             // The window is bounded by the domain; `checked_add` degrades an
@@ -301,23 +260,17 @@ impl MediaIngestRunner {
     }
 }
 
-/// Handles of the spawned ingest tasks.
 pub(crate) struct MediaIngestTasks {
-    /// Observer task, when the watch could be registered.
     observer: Mutex<Option<JoinHandle<()>>>,
-    /// Startup scan task.
     scan: Mutex<Option<JoinHandle<()>>>,
-    /// Cancellation signal shared by both tasks.
     shutdown: watch::Sender<bool>,
 }
 
 impl MediaIngestTasks {
-    /// Signal both drivers to stop before axum is drained.
     pub(crate) fn shutdown(&self) {
         let _sent = self.shutdown.send(true);
     }
 
-    /// Drain both drivers after the listener stops.
     pub(crate) async fn wait(&self) {
         if let Some(scan) = self.scan.lock().await.take() {
             let _joined = scan.await;
@@ -328,10 +281,6 @@ impl MediaIngestTasks {
     }
 }
 
-/// Change source for a deployment whose watch could not be registered.
-///
-/// It is never polled: the runner does not spawn the observer when registration
-/// failed, and the startup scan remains the mechanism of record.
 struct StoppedMediaChangeSource;
 
 impl MediaChangeSource for StoppedMediaChangeSource {
@@ -361,19 +310,16 @@ mod tests {
     use tokio::time::timeout;
     use tracing_test::traced_test;
 
-    /// Await `future` for at most `duration`, returning whether it completed.
     async fn completes_within<F: Future>(future: F, duration: Duration) -> bool {
         timeout(duration, future).await.is_ok()
     }
 
-    /// Fixture modification instant.
     #[fixture]
     fn instant() -> NaiveDateTime {
         NaiveDateTime::parse_from_str("2026-10-28 10:00:00", "%Y-%m-%d %H:%M:%S")
             .unwrap_or_default()
     }
 
-    /// Build an entry of `size_bytes`.
     fn entry(size_bytes: i64) -> MediaEntry {
         MediaEntry {
             modified_at: instant(),
@@ -382,7 +328,6 @@ mod tests {
         }
     }
 
-    /// Wait until `flag` is set, bounded so a stuck driver cannot hang the test.
     async fn wait_for_dispatch(flag: &AtomicBool) {
         for _attempt in 0u32..500u32 {
             if flag.load(Ordering::SeqCst) {
@@ -468,7 +413,6 @@ mod tests {
         let stopped = completes_within(handle, Duration::from_secs(5)).await;
 
         // Assert: exactly one dispatch, and it happened only after the final
-        // sample stopped moving.
         assert!(dispatched.load(Ordering::SeqCst));
         assert!(stopped, "the observer must stop on shutdown");
         Ok(())
@@ -523,7 +467,6 @@ mod tests {
         // Act
         let handle = tokio::spawn(async move { runtime.observe(receiver).await });
 
-        // The source's third call ends the loop; the shutdown completes it.
         let stopped = completes_within(handle, Duration::from_secs(5)).await;
         let _sent = sender.send(true);
 
@@ -758,8 +701,6 @@ mod tests {
         tasks.wait().await;
 
         // Assert: exactly one warning names the absent root. The watcher is
-        // not registered when the root is absent, so it cannot add a second
-        // registration warning.
         logs_assert(|lines: &[&str]| {
             let warnings: Vec<&str> = lines
                 .iter()

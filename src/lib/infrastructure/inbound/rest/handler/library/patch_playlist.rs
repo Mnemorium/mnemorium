@@ -1,3 +1,5 @@
+//! The `patch_playlist` handler: update a music playlist.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -13,36 +15,24 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// A recording to append to a playlist.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "A recording to append to a playlist.")]
 #[non_exhaustive]
 pub(crate) struct AddPlaylistTrackRequest {
-    /// Identifier of the shared recording to append.
     pub recording_id: NumericID,
 }
 
-/// Payload to update a playlist's metadata and/or append a recording.
-///
-/// Every field is optional. `name` and `cover_image_id` require `EditMetadata`
-/// on the playlist, and a named cover must be a viewable image; `is_public`
-/// requires `ManagePermissions`; `add_track`
-/// requires `CreateChild` for a music recording on the playlist and
-/// `ViewMetadata` on the recording. A request that fails one check is rejected
-/// as a whole.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(
+    description = "Payload to update a playlist's metadata and/or append a recording.\n\nEvery field is optional. `name` and `cover_image_id` require `EditMetadata`\non the playlist, and a named cover must be a viewable image; `is_public`\nrequires `ManagePermissions`; `add_track`\nrequires `CreateChild` for a music recording on the playlist and\n`ViewMetadata` on the recording. A request that fails one check is rejected\nas a whole."
+)]
 #[non_exhaustive]
 pub(crate) struct PatchPlaylistRequest {
-    /// Recording to append to the playlist, when requested.
     pub add_track: Option<AddPlaylistTrackRequest>,
-    /// Replacement identifier of the image holding the playlist's artwork;
-    /// `null` clears it.
     #[serde(default, deserialize_with = "deserialize_field_update")]
     #[schema(value_type = Option<NumericID>, nullable = true, example = 1)]
     pub cover_image_id: FieldUpdate<NumericID>,
-    /// New visibility, when requested.
     pub is_public: Option<bool>,
-    /// New name, when requested; must not begin or end with whitespace. The
-    /// submitted value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
@@ -51,13 +41,6 @@ pub(crate) struct PatchPlaylistRequest {
     pub name: Option<String>,
 }
 
-/// Update a playlist's metadata and/or append a recording.
-///
-/// Omitted fields stay unchanged. `name`, `is_public` and `cover_image_id`
-/// require `EditMetadata` on the playlist, and a named cover must be a viewable
-/// image; adding a track requires
-/// `CreateChild` for a music recording on the playlist and `ViewMetadata` on
-/// the recording. The request is atomic: a rejected field applies nothing.
 #[utoipa::path(
     patch,
     operation_id = "patch_playlist",
@@ -132,6 +115,7 @@ pub(crate) struct PatchPlaylistRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Omitted fields stay unchanged. `name`, `is_public` and `cover_image_id`\nrequire `EditMetadata` on the playlist, and a named cover must be a viewable\nimage; adding a track requires\n`CreateChild` for a music recording on the playlist and `ViewMetadata` on\nthe recording. The request is atomic: a rejected field applies nothing.",
     summary = "Update a music playlist"
 )]
 pub(crate) async fn patch_playlist(

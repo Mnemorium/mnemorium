@@ -1,3 +1,5 @@
+//! The `UpdateSeriesSeason` use case.
+
 use crate::application::authorization::authorize;
 use crate::application::{FieldUpdate, cover_is_viewable};
 use crate::domain::model::{ResourceKind, ResourceRef};
@@ -15,14 +17,11 @@ use crate::domain::port::{
     UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for updating a show season partially.
 pub(crate) struct UpdateSeriesSeason<F> {
-    /// Factory opening the unit of work wrapping the update.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> UpdateSeriesSeason<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -154,7 +153,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -179,10 +177,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = UpdateSeriesSeason<TestFactory>;
 
-    /// Build a Library test harness around the given mocks.
     fn harness_with(
         users: MockUserRepository,
         resources: MockResourceRepository,
@@ -197,7 +193,6 @@ mod tests {
         GalleryFactoryHarness::new(unit_of_work)
     }
 
-    /// A show holding season 1 with one episode and a stored name and cover.
     #[fixture]
     fn series_with_season() -> Result<Series, Box<dyn Error>> {
         let season = Season::new(

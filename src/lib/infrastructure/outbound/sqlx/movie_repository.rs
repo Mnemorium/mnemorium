@@ -1,3 +1,5 @@
+//! The SQLite `Movie` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::NumericID;
@@ -9,24 +11,16 @@ use super::model::{MovieRow, parse_asset_scope, parse_scan_type};
 
 use super::query_filter::push_filter;
 
-/// Repository querying films and the videos that back them, backed by a
-/// `SQLite` transaction.
 pub(crate) struct SqlxMovieRepository<'transaction> {
-    /// Transaction the repository reads from.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxMovieRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
     }
 
-    /// Remove every genre link of `movie_id` and link `genre_ids` instead.
-    ///
-    /// The genre vocabulary is open, so a genre the catalogue does not know yet
-    /// is inserted before it is linked.
     async fn replace_genres(
         &mut self,
         movie_id: NumericID,
@@ -37,8 +31,6 @@ impl<'transaction> SqlxMovieRepository<'transaction> {
             .execute(&mut **self.transaction)
             .await?;
         for genre_id in genre_ids {
-            // The genre table uppercases its identifier through a trigger, so the
-            // link is written in the stored vocabulary rather than the caller's.
             let stored_genre = genre_id.to_ascii_uppercase();
             sqlx::query("INSERT OR IGNORE INTO genre (genre_id) VALUES (?)")
                 .bind(&stored_genre)
@@ -178,8 +170,6 @@ impl MovieRepository for SqlxMovieRepository<'_> {
             push_filter(&mut first, &mut builder, "movie.video_id = ", video_id);
         }
 
-        // A stable identifier order makes the caller's offset/limit pagination
-        // deterministic; the use cases page in memory.
         builder.push(" ORDER BY movie.movie_id");
 
         let rows = builder
@@ -565,7 +555,6 @@ mod tests {
     #[traced_test]
     async fn search_rejects_an_unknown_stored_scan_type() -> Result<(), Box<dyn Error>> {
         // Arrange: the scan-type check admits only the known tokens, so the
-        // defensive mapping is probed by relaxing it for this seed.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;
@@ -625,7 +614,6 @@ mod tests {
     #[traced_test]
     async fn search_rejects_a_film_whose_stored_name_is_invalid() -> Result<(), Box<dyn Error>> {
         // Arrange: `movie.name` has no non-empty check, so the domain guard is
-        // probed by seeding an empty name.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;
@@ -678,7 +666,6 @@ mod tests {
     #[tokio::test]
     async fn create_stores_the_film_with_its_genres_and_cover() -> Result<(), Box<dyn Error>> {
         // Arrange: a free video and a library cover, with two genre identifiers
-        // the catalogue does not hold yet.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;
@@ -788,7 +775,6 @@ mod tests {
     #[tokio::test]
     async fn create_rejects_a_cover_that_is_not_a_library_image() -> Result<(), Box<dyn Error>> {
         // Arrange: image 12 is attached to a user asset, so it cannot become a
-        // film cover.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;
@@ -824,7 +810,6 @@ mod tests {
     #[tokio::test]
     async fn update_replaces_metadata_and_genres_but_not_the_video() -> Result<(), Box<dyn Error>> {
         // Arrange: film 1 backs video 20; the update names a different, existing
-        // video to prove the adapter never rewrites it.
         let mut transaction = begin_transaction().await?;
         seed_user_v2(&mut transaction).await?;
         seed_video_file(&mut transaction, 10).await?;

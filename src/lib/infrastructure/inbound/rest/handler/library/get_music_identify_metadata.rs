@@ -1,3 +1,5 @@
+//! The `resolve_music_metadata` handler: resolve a music provider reference into its metadata.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Serialize;
@@ -16,27 +18,20 @@ use crate::infrastructure::inbound::rest::handler::library::{
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, SelfLinks, hal_json};
 
-/// One edition of an album, as identification reports it.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One edition of an album, as identification reports it.")]
 #[non_exhaustive]
 struct MusicEditionResponse {
-    /// Country of release as an uppercase ISO 3166-1 alpha-2 code, when known.
     pub country: Option<String>,
-    /// Mediums of the edition, in the provider's order.
     pub mediums: Vec<MusicMediumResponse>,
-    /// Opaque reference the provider issued for the edition.
     pub reference: MusicReferenceResponse,
-    /// Date of release, in `YYYY-MM-DD` form, when the provider reports one.
     #[schema(format = "date")]
     pub release_date: Option<String>,
-    /// Status the provider reports, when it reports a mappable one.
     pub status: Option<String>,
-    /// Title the provider reports for the edition.
     pub title: String,
 }
 
 impl MusicEditionResponse {
-    /// Build the representation of an edition.
     #[must_use]
     pub(crate) fn new(edition: &Edition) -> Self {
         Self {
@@ -54,47 +49,30 @@ impl MusicEditionResponse {
     }
 }
 
-/// The provider-independent metadata document of an identified work.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The provider-independent metadata document of an identified work.")]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[non_exhaustive]
 enum MusicMetadataResponse {
-    /// One album and the editions the provider lists for it.
     Album {
-        /// Names the provider credits.
         artist_credits: Vec<ArtistCreditResponse>,
-        /// Editions the provider lists, ordered by the edition rule.
         editions: Vec<MusicEditionResponse>,
-        /// Date of first release, in `YYYY-MM-DD` form, when known.
         #[schema(format = "date")]
         first_release_date: Option<String>,
-        /// Genres from the provider's curated vocabulary.
         genres: Vec<String>,
-        /// Production type from the catalogue's list, when it maps.
         production_type: Option<String>,
-        /// Title the provider reports.
         title: String,
     },
-    /// One recording, independent of any release.
     Recording {
-        /// Names the provider credits.
         artist_credits: Vec<ArtistCreditResponse>,
-        /// Genres from the provider's curated vocabulary.
         genres: Vec<String>,
-        /// ISRC codes the provider reports.
         isrcs: Vec<String>,
-        /// Title the provider reports.
         title: String,
     },
-    /// One edition of an album.
     Release {
-        /// Reference to the album the release belongs to, when reported.
         album: Option<MusicReferenceResponse>,
-        /// Names the provider credits.
         artist_credits: Vec<ArtistCreditResponse>,
-        /// The edition itself: title, date, country, status and mediums.
         edition: MusicEditionResponse,
-        /// Genres from the provider's curated vocabulary.
         genres: Vec<String>,
     },
 }
@@ -156,28 +134,20 @@ impl From<&MusicMetadata> for MusicMetadataResponse {
     }
 }
 
-/// The metadata document of one identified work, when one is available.
-///
-/// `available` tells a configured provider apart from no provider at all, so a
-/// client does not read an unconfigured server as a provider that could not
-/// resolve the reference. The `self` link addresses the resolve view the
-/// representation reports. Artwork is absent: this surface publishes candidate
-/// metadata, and collecting group artwork is a separate capability.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "The metadata document of one identified work, when one is available.\n\n`available` tells a configured provider apart from no provider at all, so a\nclient does not read an unconfigured server as a provider that could not\nresolve the reference. The `self` link addresses the resolve view the\nrepresentation reports. Artwork is absent: this surface publishes candidate\nmetadata, and collecting group artwork is a separate capability."
+)]
 #[non_exhaustive]
 struct MusicMetadataDocumentResponse {
-    /// Whether a music metadata provider is configured.
     pub available: bool,
-    /// Link to the resolve view the representation reports.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// The resolved document, absent when no provider is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<MusicMetadataResponse>,
 }
 
 impl MusicMetadataDocumentResponse {
-    /// Build the representation of a resolved document over `href`.
     #[must_use]
     pub(crate) fn new(href: &str, metadata: &MusicMetadata) -> Self {
         Self {
@@ -187,7 +157,6 @@ impl MusicMetadataDocumentResponse {
         }
     }
 
-    /// Build the representation of a surface with no configured provider.
     #[must_use]
     pub(crate) fn unavailable(href: &str) -> Self {
         Self {
@@ -198,13 +167,6 @@ impl MusicMetadataDocumentResponse {
     }
 }
 
-/// Resolve one provider reference into its metadata document.
-///
-/// The reference names the provider that issued it and the kind of work it
-/// denotes; a provider the server does not serve answers `404 Not Found`. The
-/// route is a read of the provider, not of the catalogue, and is guarded by
-/// `ViewMetadata` on the catalogue. With no provider configured it answers an
-/// `available: false` document.
 #[utoipa::path(
     get,
     operation_id = "resolve_music_metadata",
@@ -250,6 +212,7 @@ impl MusicMetadataDocumentResponse {
     security(
         ("bearer_auth" = [])
     ),
+    description = "The reference names the provider that issued it and the kind of work it\ndenotes; a provider the server does not serve answers `404 Not Found`. The\nroute is a read of the provider, not of the catalogue, and is guarded by\n`ViewMetadata` on the catalogue. With no provider configured it answers an\n`available: false` document.",
     summary = "Resolve a music provider reference into its metadata"
 )]
 pub(crate) async fn get_music_identify_metadata(

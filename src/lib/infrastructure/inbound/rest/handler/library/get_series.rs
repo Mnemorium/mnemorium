@@ -1,3 +1,5 @@
+//! The `get_series` handler: fetch a show.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,11 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{SeriesResponse, par
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one show by its identifier.
-///
-/// A caller that may `View` a show reads it; the show is not owned and carries
-/// no visibility flag. The representation carries the show's genres and its
-/// season summaries, so a client can navigate to each season.
 #[utoipa::path(
     get,
     operation_id = "get_series",
@@ -56,6 +53,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "A caller that may `View` a show reads it; the show is not owned and carries\nno visibility flag. The representation carries the show's genres and its\nseason summaries, so a client can navigate to each season.",
     summary = "Fetch a show"
 )]
 pub(crate) async fn get_series(

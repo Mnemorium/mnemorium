@@ -1,3 +1,5 @@
+//! The `get_playlist` handler: fetch a music playlist.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,12 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{PlaylistResponse, p
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one music playlist with its tracks.
-///
-/// Any authenticated caller who can read the playlist may fetch it: a public
-/// playlist is readable by all, a private one only by its owner and the Root
-/// Admin. A playlist the caller cannot read answers `404`, exactly like a
-/// missing one.
 #[utoipa::path(
     get,
     operation_id = "get_playlist",
@@ -57,6 +53,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller who can read the playlist may fetch it: a public\nplaylist is readable by all, a private one only by its owner and the Root\nAdmin. A playlist the caller cannot read answers `404`, exactly like a\nmissing one.",
     summary = "Fetch a music playlist"
 )]
 pub(crate) async fn get_playlist(

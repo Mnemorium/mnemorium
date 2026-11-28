@@ -1,20 +1,18 @@
+//! The request trace middleware.
+
 use axum::http::StatusCode;
 use axum::{body::Body, http::Request, middleware::Next, response::Response};
 use tracing::{debug, warn};
 
-/// Log each request and response at `debug`, recording the path but never the
-/// query string (`OBS-003`).
 pub(crate) async fn tracing(req: Request<Body>, next: Next) -> Response {
     let method = req.method().clone();
-    // Log the path only (`OBS-003`): the query string is client-controlled and
-    // may carry personal data or a token.
     let path = req.uri().path().to_owned();
 
     debug!(method = %method, path = %path, "request");
 
     let response = next.run(req).await;
 
-    // A method the route does not support is a reviewable security event
+    // important: A method the route does not support is a reviewable security event
     // (`OBS-006`): the catalog declares `unexpected_http_method` at `warn` with
     // fields `method` and `path`, and the path only, never the query string
     // (`OBS-003`).
@@ -43,7 +41,6 @@ mod tests {
     use tower::ServiceExt as _;
     use tracing_test::traced_test;
 
-    /// Router running the trace middleware over a trivial success route.
     #[fixture]
     fn router() -> Router {
         Router::new()

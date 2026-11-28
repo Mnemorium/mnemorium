@@ -1,3 +1,5 @@
+//! The `get_playlist_track_list` handler: fetch a music playlist's tracks.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 
@@ -8,12 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{PlaylistResponse, p
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Fetch one music playlist through the collection alias.
-///
-/// This is a literal alias of `GET /library/music/playlist/{playlist_id}`: it
-/// returns the same playlist representation with its tracks embedded, and
-/// `_links.self` keeps naming the canonical playlist URI. The playlist's
-/// `tracks` link points here.
 #[utoipa::path(
     get,
     operation_id = "get_playlist_track_list",
@@ -57,6 +53,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
     security(
         ("bearer_auth" = [])
     ),
+    description = "This is a literal alias of `GET /library/music/playlist/{playlist_id}`: it\nreturns the same playlist representation with its tracks embedded, and\n`_links.self` keeps naming the canonical playlist URI. The playlist's\n`tracks` link points here.",
     summary = "Fetch a music playlist's tracks"
 )]
 pub(crate) async fn get_playlist_track_list(

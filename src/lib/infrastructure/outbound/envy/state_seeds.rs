@@ -1,3 +1,5 @@
+//! The environment state seeds.
+
 use std::env::vars;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::future::{Future, ready};
@@ -5,24 +7,13 @@ use std::future::{Future, ready};
 use crate::application::port::{StateSeedSource, StateSeeds as StateSeedsPort};
 use crate::domain::port::StateSeedSourceError;
 
-/// Prefix every server environment variable carries.
 const ENVIRONMENT_PREFIX: &str = "MNEMORIUM_";
 
-/// The creation seeds the environment supplies, before validation.
-///
-/// The field name is the variable name below the shared prefix in `snake_case`,
-/// which is what `envy` matches, so `MNEMORIUM_PEPPER` lands on `pepper` and
-/// `MNEMORIUM_JWT_SECRET` on `jwt_secret`. The fields stay strings so a value
-/// never reaches an error chain (`OBS-004`); the shape is checked by the use
-/// case, whose errors name the variable and never the value. A prefixed name no
-/// field matches is ignored, never rejected.
 #[derive(Default, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub(crate) struct EnvStateSeeds {
-    /// Signing secret supplied by the environment.
     jwt_secret: Option<String>,
-    /// Pepper supplied by the environment.
     pepper: Option<String>,
 }
 
@@ -44,32 +35,15 @@ impl StateSeedsPort for EnvStateSeeds {
     }
 }
 
-/// Adapter reading the creation seeds from the environment.
-///
-/// `envy` strips the shared prefix, lowercases the remainder and matches it
-/// against a field of [`EnvStateSeeds`], so a new seed is a struct field rather
-/// than another environment read in the composition root (`D14`). The
-/// environment also carries the configuration overrides, so a prefix-carrying
-/// name that is neither a seed nor an override is discarded: the server does
-/// not reject variables it does not know.
 #[derive(Debug, Default)]
 pub(crate) struct EnvStateSeedSource;
 
 impl EnvStateSeedSource {
-    /// Create a new adapter.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self
     }
 
-    /// Read the seeds from `variables`.
-    ///
-    /// The iterator is the seam the adapter tests use, so they never mutate the
-    /// process environment.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when `variables` cannot be mapped onto the seed fields.
     pub(crate) fn read_from<I>(variables: I) -> Result<EnvStateSeeds, StateSeedSourceError>
     where
         I: IntoIterator<Item = (String, String)>,
@@ -94,7 +68,6 @@ mod tests {
     use std::error::Error;
     use std::iter::empty;
 
-    /// Build a (name, value) pair the way the process environment yields it.
     fn variable(name: &str, value: &str) -> (String, String) {
         (name.to_owned(), value.to_owned())
     }

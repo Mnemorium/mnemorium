@@ -1,0 +1,16 @@
+---
+id: sty-rust-125
+language: Rust
+severity: error
+message: every Rust file starts with a brief `//!` header that names no rule
+rule:
+  any:
+    - all:
+        - kind: source_file
+        - not:
+            has:
+              kind: line_comment
+              regex: '^//!'
+    - all:
+        - kind: line_comment
+        - regex: '^//!.*\b(STY|REQ|OBS|TEST|DOC|ARCH|PERS|DEPS|API|SEC|UC|SCN)-[A-Z0-9-]+'

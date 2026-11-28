@@ -1,3 +1,5 @@
+//! The `post_album` handler: create a music album.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -15,30 +17,23 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create a music album.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create a music album.")]
 #[non_exhaustive]
 pub(crate) struct PostAlbumRequest {
-    /// Identifier of the image holding the album's artwork, when set.
     #[schema(example = 1)]
     pub cover_image_id: Option<NumericID>,
-    /// Genres of the album; omit to store the `UNKNOWN` genre.
     #[schema(min_length = 1)]
     pub genres: Option<Vec<String>>,
-    /// Identifier of the music group the album belongs to.
     #[schema(example = 1)]
     pub music_group_id: NumericID,
-    /// Name of the album; must not begin or end with whitespace. The submitted
-    /// value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
         pattern = r"^[^\s\u0085](?:[\s\S]*[^\s\u0085])?$"
     )]
     pub name: String,
-    /// Production type of the album (`STUDIO`, `LIVE`, …), when set.
     pub production_type: Option<ProductionTypeRequest>,
-    /// Date of the release, in `YYYY-MM-DD` form, when known.
     #[schema(
         format = "date",
         min_length = 10,
@@ -48,11 +43,6 @@ pub(crate) struct PostAlbumRequest {
     pub release_date: Option<String>,
 }
 
-/// Create a music album.
-///
-/// Creating an album requires `CreateChild` for a music album on the
-/// **Catalogue**. The write is an upsert by `(name, group)`: an album whose
-/// identity already exists is returned unchanged with `200 OK`.
 #[utoipa::path(
     post,
     operation_id = "post_album",
@@ -127,6 +117,7 @@ pub(crate) struct PostAlbumRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Creating an album requires `CreateChild` for a music album on the\n**Catalogue**. The write is an upsert by `(name, group)`: an album whose\nidentity already exists is returned unchanged with `200 OK`.",
     summary = "Create a music album"
 )]
 pub(crate) async fn post_album(

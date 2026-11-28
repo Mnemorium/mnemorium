@@ -5,9 +5,9 @@
 //! limit, so the adapter carries the header on every request, spaces its
 //! requests through one slot reservation and retries a rate-limited, timed-out
 //! or transiently failed request within a bounded budget. A failure is
-//! classified here and logged once, on give-up, as the catalogued `port_fault`;
-//! the raw transport error, whose `Display` can carry the request address, is
-//! never propagated or logged (`OBS-002`, `OBS-003`).
+//! classified here and logged once, on give-up, by its stable kind; the raw
+//! transport error, whose `Display` can carry the request address, is never
+//! propagated or logged.
 //!
 //! Artwork reaches the Cover Art Archive through its JSON index: the shared
 //! artwork client refuses redirects, and the archive's image endpoint answers
@@ -36,282 +36,198 @@ use crate::infrastructure::outbound::reqwest::{
     read_payload, request_url,
 };
 
-/// Base address of the `MusicBrainz` API.
 const DEFAULT_API_BASE_URL: &str = "https://musicbrainz.org/ws/2";
 
-/// Base address of the Cover Art Archive.
 const DEFAULT_ARCHIVE_BASE_URL: &str = "https://coverartarchive.org";
 
-/// Hosts the Cover Art Archive serves album artwork from.
-///
-/// The archive publishes each image under `coverartarchive.org` and may hand
-/// the download on to `archive.org`, so both hosts are the archive's.
 const MUSICBRAINZ_ARTWORK_HOSTS: &[&str] = &["archive.org", "coverartarchive.org"];
 
-/// Shortest interval between two requests to the service, from its own limit.
 const DEFAULT_MIN_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Number of attempts one request may spend, the first one included.
 const DEFAULT_ATTEMPTS: u32 = 3;
 
-/// Security-event operation name owned by this adapter.
 const OPERATION: &str = "music_metadata";
 
-/// Characters `MusicBrainz`'s search syntax reserves.
 const RESERVED: &[char] = &[
     '+', '-', '&', '|', '!', '(', ')', '{', '}', '[', ']', '^', '"', '~', '*', '?', ':', '\\', '/',
 ];
 
-/// Descriptive `User-Agent` the service requires, naming the maintainer.
 const USER_AGENT: &str = concat!(
     "Mnemorium/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/Mnemorium/mnemorium)"
 );
 
-/// One artist credit entry of a `MusicBrainz` payload.
 #[derive(Debug, Deserialize)]
 struct ArtistCreditPayload {
-    /// Phrase the service places after the name, when it reports one.
     #[serde(default)]
     joinphrase: Option<String>,
-    /// Name the service reports.
     #[serde(default)]
     name: Option<String>,
 }
 
-/// One genre entry of a `MusicBrainz` payload.
 #[derive(Debug, Deserialize)]
 struct GenrePayload {
-    /// Genre name as the service spells it.
     #[serde(default)]
     name: String,
 }
 
-/// One image entry of a Cover Art Archive index.
 #[derive(Debug, Deserialize)]
 struct ArtworkImage {
-    /// Whether the image is the front cover.
     #[serde(default)]
     front: bool,
-    /// Address of the image.
     #[serde(default)]
     image: String,
 }
 
-/// The Cover Art Archive's JSON index for one album or release.
 #[derive(Debug, Deserialize)]
 struct ArtworkIndex {
-    /// Images the archive lists.
     #[serde(default)]
     images: Vec<ArtworkImage>,
 }
 
-/// One medium entry of a `MusicBrainz` payload.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct MediumPayload {
-    /// Format of the medium.
     #[serde(default)]
     format: Option<String>,
-    /// Album-scoped position of the medium.
     #[serde(default)]
     position: Option<u32>,
-    /// Number of tracks the medium carries.
     #[serde(default)]
     track_count: Option<u32>,
 }
 
-/// The release group a release belongs to.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct ReleaseGroupRefPayload {
-    /// Identifier the service issued for the release group.
     #[serde(default)]
     id: String,
 }
 
-/// One search hit for an album.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct ReleaseGroupHit {
-    /// Artist credits the service reports.
     #[serde(default)]
     artist_credit: Vec<ArtistCreditPayload>,
-    /// Date of first release, as the service spells it.
     #[serde(default)]
     first_release_date: Option<String>,
-    /// Identifier the service issued for the work.
     #[serde(default)]
     id: String,
-    /// Title the service reports.
     #[serde(default)]
     title: String,
 }
 
-/// One search hit or edition entry for a release.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct ReleaseHit {
-    /// Artist credits the service reports.
     #[serde(default)]
     artist_credit: Vec<ArtistCreditPayload>,
-    /// Country of release, as the service spells it.
     #[serde(default)]
     country: Option<String>,
-    /// Date of release, as the service spells it.
     #[serde(default)]
     date: Option<String>,
-    /// Identifier the service issued for the release.
     #[serde(default)]
     id: String,
-    /// Mediums of the release, in the service's order.
-    ///
-    /// A lookup spells the list `media`; a search spells it `medium-list`.
     #[serde(default, alias = "media")]
     medium_list: Vec<MediumPayload>,
-    /// Release group the release belongs to.
     #[serde(default)]
     release_group: Option<ReleaseGroupRefPayload>,
-    /// Status the service reports.
     #[serde(default)]
     status: Option<String>,
-    /// Title the service reports.
     #[serde(default)]
     title: String,
 }
 
-/// One search hit for a recording.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct RecordingHit {
-    /// Artist credits the service reports.
     #[serde(default)]
     artist_credit: Vec<ArtistCreditPayload>,
-    /// Date of first release, as the service spells it.
     #[serde(default)]
     first_release_date: Option<String>,
-    /// Identifier the service issued for the recording.
     #[serde(default)]
     id: String,
-    /// Title the service reports.
     #[serde(default)]
     title: String,
 }
 
-/// The results of one `MusicBrainz` search.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct SearchPayload {
-    /// Recording hits, in the service's order.
     #[serde(default)]
     recordings: Vec<RecordingHit>,
-    /// Album hits, in the service's order.
     #[serde(default)]
     release_groups: Vec<ReleaseGroupHit>,
-    /// Release hits, in the service's order.
     #[serde(default)]
     releases: Vec<ReleaseHit>,
 }
 
-/// One album lookup payload.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct AlbumLookupPayload {
-    /// Artist credits the service reports.
     #[serde(default)]
     artist_credit: Vec<ArtistCreditPayload>,
-    /// Date of first release, as the service spells it.
     #[serde(default)]
     first_release_date: Option<String>,
-    /// Genres from the service's curated vocabulary.
     #[serde(default)]
     genres: Vec<GenrePayload>,
-    /// Primary type the service reports.
     #[serde(default)]
     primary_type: Option<String>,
-    /// Editions the service lists; a lookup spells the list `releases`.
     #[serde(default)]
     releases: Vec<ReleaseHit>,
-    /// Secondary types the service reports.
     #[serde(default)]
     secondary_types: Vec<String>,
-    /// Title the service reports.
     #[serde(default)]
     title: String,
 }
 
-/// One release lookup payload.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct ReleaseLookupPayload {
-    /// Artist credits the service reports.
     #[serde(default)]
     artist_credit: Vec<ArtistCreditPayload>,
-    /// Country of release, as the service spells it.
     #[serde(default)]
     country: Option<String>,
-    /// Date of release, as the service spells it.
     #[serde(default)]
     date: Option<String>,
-    /// Genres from the service's curated vocabulary.
     #[serde(default)]
     genres: Vec<GenrePayload>,
-    /// Identifier the service issued for the release.
     #[serde(default)]
     id: String,
-    /// Mediums of the release, in the service's order.
     #[serde(default)]
     media: Vec<MediumPayload>,
-    /// Release group the release belongs to.
     #[serde(default)]
     release_group: Option<ReleaseGroupRefPayload>,
-    /// Status the service reports.
     #[serde(default)]
     status: Option<String>,
-    /// Title the service reports.
     #[serde(default)]
     title: String,
 }
 
-/// One recording lookup payload.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct RecordingLookupPayload {
-    /// Artist credits the service reports.
     #[serde(default)]
     artist_credit: Vec<ArtistCreditPayload>,
-    /// Genres from the service's curated vocabulary.
     #[serde(default)]
     genres: Vec<GenrePayload>,
-    /// ISRC codes the service reports.
     #[serde(default)]
     isrcs: Vec<String>,
-    /// Title the service reports.
     #[serde(default)]
     title: String,
 }
 
-/// Music metadata provider backed by the `MusicBrainz` API.
 pub(crate) struct MusicBrainzMetadataProvider {
-    /// Base address of the service's API.
     api_base: String,
-    /// Base address of the Cover Art Archive.
     archive_base: String,
-    /// Client downloading the artwork under the shared policy.
     artwork: ArtworkClient,
-    /// Number of attempts one request may spend.
     attempts: u32,
-    /// Client carrying the timeout and the descriptive `User-Agent`.
     client: Client,
-    /// Shortest interval between two requests.
     min_interval: Duration,
-    /// Earliest instant at which the next request may be sent.
     next_slot: Mutex<Option<Instant>>,
 }
 
 impl MusicBrainzMetadataProvider {
-    /// Return no artwork and emit the one catalogued event for `reason`.
     fn artwork_absent(reason: &str) -> Option<Artwork> {
         warn!(
             target: "security",
@@ -323,12 +239,6 @@ impl MusicBrainzMetadataProvider {
         None
     }
 
-    /// Fetch the archive's index for `path` and download the image it names.
-    ///
-    /// The archive answers the index with a redirect to its download host and
-    /// names each image in plain http on its own host, so the index is read only
-    /// once its final address is a host the artwork policy trusts, and the image
-    /// is fetched through the policy's allow-listed redirect hop.
     async fn artwork_for(&self, path: &str) -> Option<Artwork> {
         let address = format!("{}{path}", self.archive_base);
         let Ok(response) = self.client.get(address).send().await else {
@@ -359,13 +269,11 @@ impl MusicBrainzMetadataProvider {
             .await
     }
 
-    /// Classify a failure, log the one `port_fault`, and return it unchanged.
     fn fault(error: ExternalServiceError) -> ExternalServiceError {
         log_provider_fault(OPERATION, error.classification());
         error
     }
 
-    /// Send one request once the next slot is reserved.
     async fn get_payload<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -378,7 +286,6 @@ impl MusicBrainzMetadataProvider {
         };
         let mut attempt: u32 = 0;
         loop {
-            // Reserve the next request slot, waiting until it arrives.
             let send_at = {
                 let mut slot = self.next_slot.lock().await;
                 let now = Instant::now();
@@ -410,7 +317,6 @@ impl MusicBrainzMetadataProvider {
         }
     }
 
-    /// Create a provider talking to the production endpoints.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::with_endpoints(
@@ -422,7 +328,6 @@ impl MusicBrainzMetadataProvider {
         )
     }
 
-    /// Send one request and decode an optional payload.
     async fn send_once<T: DeserializeOwned>(
         &self,
         url: reqwest::Url,
@@ -437,7 +342,7 @@ impl MusicBrainzMetadataProvider {
         if status == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        // The service reports a rate limit as `429` and, under load, as `503`;
+        // important: The service reports a rate limit as `429` and, under load, as `503`;
         // both are classified before the shared helper maps every 5xx to a
         // dependency failure.
         if matches!(status.as_u16(), 429 | 503) {
@@ -447,8 +352,6 @@ impl MusicBrainzMetadataProvider {
         read_payload::<T>(response).await.map(Some)
     }
 
-    /// Replace the artwork client, so a test can stand the archive in for
-    /// `wiremock`.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn with_artwork_client(mut self, artwork: ArtworkClient) -> Self {
@@ -456,7 +359,6 @@ impl MusicBrainzMetadataProvider {
         self
     }
 
-    /// Create a provider with every address and policy input as parameters.
     #[must_use]
     pub(crate) fn with_endpoints(
         api_base: String,
@@ -469,8 +371,6 @@ impl MusicBrainzMetadataProvider {
             .timeout(timeout)
             .user_agent(USER_AGENT)
             .build()
-            // A builder failure means the TLS backend cannot be initialised at
-            // all, which the first request then reports as a classified fault.
             .unwrap_or_default();
         Self {
             api_base,
@@ -534,9 +434,6 @@ impl MusicMetadataProvider for MusicBrainzMetadataProvider {
                         )
                     })
                     .collect();
-                // A secondary type takes precedence over the primary one, and an
-                // unmappable secondary type leaves the production type absent
-                // rather than falling back to the primary.
                 let production_type = if payload.secondary_types.is_empty() {
                     payload
                         .primary_type
@@ -688,7 +585,6 @@ impl MusicMetadataProvider for MusicBrainzMetadataProvider {
     }
 }
 
-/// Escape `value` and place it in the quoted `field` of a Lucene expression.
 fn quoted_field(field: &str, value: &str) -> String {
     let mut quoted =
         String::with_capacity(value.len().saturating_add(field.len()).saturating_add(4));
@@ -704,7 +600,6 @@ fn quoted_field(field: &str, value: &str) -> String {
     quoted
 }
 
-/// Map the artist credits the service reports.
 fn credits(entries: &[ArtistCreditPayload]) -> Vec<ArtistCredit> {
     entries
         .iter()
@@ -725,7 +620,6 @@ fn credits(entries: &[ArtistCreditPayload]) -> Vec<ArtistCredit> {
         .collect()
 }
 
-/// Return the first artist name the service reports.
 fn first_artist(entries: &[ArtistCreditPayload]) -> Option<String> {
     entries
         .iter()
@@ -735,10 +629,6 @@ fn first_artist(entries: &[ArtistCreditPayload]) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Map the genres the service curates, normalized and canonically ordered.
-///
-/// Only the curated `genres` vocabulary is read; the service's user tags are a
-/// different list and are dropped, so a non-genre tag never reaches metadata.
 fn genres(entries: &[GenrePayload]) -> Vec<String> {
     let mut genres: Vec<String> = entries
         .iter()
@@ -750,7 +640,6 @@ fn genres(entries: &[GenrePayload]) -> Vec<String> {
     genres
 }
 
-/// Normalize a vocabulary name so equivalent spellings resolve alike.
 fn normalize(value: &str) -> String {
     value
         .trim()
@@ -761,7 +650,6 @@ fn normalize(value: &str) -> String {
         .join(" ")
 }
 
-/// Map one production-type spelling onto the catalogue's list.
 fn mapped_production_type(name: &str) -> Option<ProductionType> {
     match normalize(name).as_str() {
         "album" => Some(ProductionType::Studio),
@@ -776,7 +664,6 @@ fn mapped_production_type(name: &str) -> Option<ProductionType> {
     }
 }
 
-/// Map the mediums the service reports, in its order.
 fn mediums(entries: &[MediumPayload]) -> Vec<MediumSummary> {
     entries
         .iter()
@@ -798,22 +685,17 @@ fn mediums(entries: &[MediumPayload]) -> Vec<MediumSummary> {
         .collect()
 }
 
-/// Parse a complete date, treating a partial date or a placeholder as absent.
 fn date(value: Option<&str>) -> Option<NaiveDate> {
     let text = value?.trim();
     NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()
 }
 
-/// Map a country onto an uppercase ISO 3166-1 alpha-2 code.
-///
-/// A placeholder such as `N/A` or `[Worldwide]` is absent rather than guessed.
 fn country(value: Option<&str>) -> Option<String> {
     let text = value?.trim();
     (text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_alphabetic()))
         .then(|| text.to_ascii_uppercase())
 }
 
-/// Return the year of `value` when it starts with four decimal digits.
 fn year(value: Option<&str>) -> Option<u32> {
     value?
         .get(..4)
@@ -834,68 +716,47 @@ mod tests {
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-    /// The album search payload `wiremock` serves.
     const SEARCH_RELEASE_GROUP: &str =
         include_str!("fixtures/musicbrainz/search_release_group.json");
-    /// The recording search payload `wiremock` serves.
     const SEARCH_RECORDING: &str = include_str!("fixtures/musicbrainz/search_recording.json");
 
-    /// The album lookup payload `wiremock` serves.
     const RELEASE_GROUP: &str = include_str!("fixtures/musicbrainz/release_group.json");
 
-    /// The release lookup payload `wiremock` serves.
     const RELEASE: &str = include_str!("fixtures/musicbrainz/release.json");
 
-    /// The recording lookup payload `wiremock` serves.
     const RECORDING: &str = include_str!("fixtures/musicbrainz/recording.json");
 
-    /// An album search payload that reports no hit.
     const EMPTY_RELEASE_GROUPS: &str = include_str!("fixtures/musicbrainz/search_empty.json");
-    /// An album payload whose secondary type qualifies the primary one.
     const RELEASE_GROUP_LIVE_SECONDARY: &str =
         include_str!("fixtures/musicbrainz/release_group_live_secondary.json");
 
-    /// An album payload whose secondary type the catalogue cannot map.
     const RELEASE_GROUP_UNMAPPABLE_SECONDARY: &str =
         include_str!("fixtures/musicbrainz/release_group_unmappable_secondary.json");
-    /// An archive index naming an image the archive redirects to its download host.
     const COVER_ART_INDEX_REDIRECT: &str =
         include_str!("fixtures/musicbrainz/cover_art_index_redirect.json");
 
-    /// An album payload that lists neither an edition nor a genre.
     const RELEASE_GROUP_WITHOUT_EDITIONS: &str =
         include_str!("fixtures/musicbrainz/release_group_without_editions.json");
 
-    /// A body that is not JSON.
     const MALFORMED: &[u8] = include_bytes!("fixtures/malformed.json");
-    /// The album identifier every fixture uses.
     const ALBUM_ID: &str = "f5093c06-23e3-404f-aeaa-40f72885ee3a";
 
-    /// The compact-disc release identifier every fixture uses.
     const CD_RELEASE_ID: &str = "a8b6c4d2-2222-4a2b-9c3d-000000000002";
 
-    /// The vinyl release identifier every fixture uses.
     const VINYL_RELEASE_ID: &str = "a8b6c4d2-1111-4a2b-9c3d-000000000001";
 
-    /// The recording identifier every fixture uses.
     const RECORDING_ID: &str = "8f7c9c2a-3333-4a2b-9c3d-000000000003";
 
-    /// Timeout the adapter tests give one request.
     const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-    /// Attempt budget the adapter tests configure.
     const TEST_ATTEMPTS: u32 = 3;
 
-    /// A responder serving `statuses` in order and then `body`.
     struct Sequenced {
-        /// Body served with every response.
         body: &'static str,
-        /// Statuses served in order; the last one repeats once drained.
         statuses: StdMutex<VecDeque<u16>>,
     }
 
     impl Sequenced {
-        /// Build a responder from `statuses` and `body`.
         fn new(statuses: &[u16], body: &'static str) -> Self {
             Self {
                 body,
@@ -916,7 +777,6 @@ mod tests {
         }
     }
 
-    /// A provider pointed at `server`, with the archive under its own path.
     fn provider(server: &MockServer) -> MusicBrainzMetadataProvider {
         MusicBrainzMetadataProvider::with_endpoints(
             server.uri(),
@@ -928,7 +788,6 @@ mod tests {
         .with_artwork_client(ArtworkClient::for_test("127.0.0.1"))
     }
 
-    /// A provider pointed at `server` that makes one attempt per request.
     fn single_attempt_provider(server: &MockServer) -> MusicBrainzMetadataProvider {
         MusicBrainzMetadataProvider::with_endpoints(
             server.uri(),
@@ -940,7 +799,6 @@ mod tests {
         .with_artwork_client(ArtworkClient::for_test("127.0.0.1"))
     }
 
-    /// A provider pointed at `server` that spaces its requests by `interval`.
     fn spaced_provider(server: &MockServer, interval: Duration) -> MusicBrainzMetadataProvider {
         MusicBrainzMetadataProvider::with_endpoints(
             server.uri(),
@@ -952,17 +810,10 @@ mod tests {
         .with_artwork_client(ArtworkClient::for_test("127.0.0.1"))
     }
 
-    /// The query a test searches for.
-    ///
-    /// # Errors
-    ///
-    /// Returns the constructor's error when the title is empty, which no test
-    /// passes.
     fn query(kind: MusicKind, title: &str) -> Result<MusicQuery, MusicQueryError> {
         MusicQuery::try_new(kind, title.to_owned(), None, None)
     }
 
-    /// Mount a JSON answer on `route`.
     async fn mount_json(server: &MockServer, route: &str, body: &str) {
         Mock::given(method("GET"))
             .and(path(route))
@@ -1262,7 +1113,6 @@ mod tests {
         assert_eq!(mapped, expected);
     }
 
-    /// Look up the album payload `body` describes and return its production type.
     async fn album_production_type(body: &str) -> Result<Option<ProductionType>, Box<dyn Error>> {
         // Arrange
         let server = MockServer::start().await;

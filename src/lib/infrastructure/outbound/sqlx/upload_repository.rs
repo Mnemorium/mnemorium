@@ -1,3 +1,5 @@
+//! The SQLite `Upload` repository adapter.
+
 use std::collections::HashMap;
 
 use sqlx::{QueryBuilder, Sqlite, Transaction};
@@ -9,14 +11,11 @@ use crate::domain::port::{RepositoryError, UploadFilter, UploadRepository};
 use super::error_mapping::emit_catalogued_failure;
 use super::model::Upload as SqlxUpload;
 
-/// Repository persisting uploads, backed by a `SQLite` transaction.
 pub(crate) struct SqlxUploadRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxUploadRepository<'transaction> {
-    /// Delete every recorded chunk row of the upload identified by `id`.
     async fn delete_chunks(&mut self, id: NumericID) -> Result<bool, RepositoryError> {
         let result = sqlx::query("DELETE FROM upload_chunk WHERE upload_id = ?")
             .bind(id)
@@ -25,7 +24,6 @@ impl<'transaction> SqlxUploadRepository<'transaction> {
         Ok(result.rows_affected() > 0)
     }
 
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -131,14 +129,14 @@ impl UploadRepository for SqlxUploadRepository<'_> {
         .await?;
 
         if let Some(row) = persisted {
-            // The session's chunk rows are removed in the same transaction: a
+            // important: The session's chunk rows are removed in the same transaction: a
             // finished session reports an all-ones bitmap by definition, so no
             // chunk row is read after this point.
             let _chunks_removed = self.delete_chunks(id).await?;
             return Ok(Some(domain_upload(row, &[])?));
         }
 
-        // The guarded update matched no row. Distinguish a missing upload from
+        // important: The guarded update matched no row. Distinguish a missing upload from
         // a live one: a finished upload means another writer won the transition,
         // an unfinished one means the upload is not sealed or not complete yet.
         let state = sqlx::query_as::<_, (bool, bool)>(
@@ -147,7 +145,7 @@ impl UploadRepository for SqlxUploadRepository<'_> {
         .bind(id)
         .fetch_optional(&mut **self.transaction)
         .await?;
-        // The adapter owns the failure log for the outcome it classified
+        // important: The adapter owns the failure log for the outcome it classified
         // (`OBS-002`): an already-finished upload is a lost race for the
         // once-only transition and a genuine dependency fault, whereas an
         // unsealed or incomplete one is the expected constraint. Only the
@@ -236,7 +234,7 @@ impl UploadRepository for SqlxUploadRepository<'_> {
         .fetch_one(&mut **self.transaction)
         .await?;
 
-        // Rebuild the chunk rows from the bitmap the aggregate holds. The row is
+        // important: Rebuild the chunk rows from the bitmap the aggregate holds. The row is
         // written first so the insert trigger sees the new seal state: a sealed
         // or finished session keeps its existing chunk rows, and only an open
         // session is rewritten.
@@ -325,7 +323,7 @@ impl UploadRepository for SqlxUploadRepository<'_> {
             return Ok(Vec::new());
         }
 
-        // Fetch the chunk rows of every matched upload in one statement, keyed
+        // important: Fetch the chunk rows of every matched upload in one statement, keyed
         // by upload identifier, so rebuilding the bitmap does not issue a query
         // per upload.
         let mut chunk_builder = QueryBuilder::<Sqlite>::new(
@@ -418,7 +416,6 @@ impl UploadRepository for SqlxUploadRepository<'_> {
     }
 }
 
-/// Append a `WHERE`/`AND`-separated query filter condition to `builder`.
 fn push_filter<'value, T>(
     first: &mut bool,
     builder: &mut QueryBuilder<Sqlite>,
@@ -437,17 +434,11 @@ fn push_filter<'value, T>(
     builder.push_bind(value);
 }
 
-/// Convert an unsigned value to its persisted `i64` representation.
 fn to_i64(value: u64, message: &'static str) -> Result<i64, RepositoryError> {
     i64::try_from(value)
         .map_err(|error| RepositoryError::Unknown(anyhow::anyhow!(error).context(message)))
 }
 
-/// Map a persisted upload row back to the domain model, rebuilding its chunk
-/// bitmap from the `chunk_numbers` recorded for it.
-///
-/// A finished session removed its chunk rows at finish, so it reports an
-/// all-ones bitmap: every chunk was received by definition.
 fn domain_upload(row: SqlxUpload, chunk_numbers: &[usize]) -> Result<Upload, RepositoryError> {
     let file_size = u64::try_from(row.file_size).map_err(|error| {
         RepositoryError::Unknown(anyhow::anyhow!(error).context("upload file_size is negative"))
@@ -501,7 +492,6 @@ mod tests {
     use std::error::Error;
     use tracing_test::traced_test;
 
-    /// Build a pending upload whose bitmap marks `received` chunks.
     fn upload(
         upload_id: i64,
         user_id: i64,
@@ -570,7 +560,6 @@ mod tests {
         let mut transaction = begin_transaction().await?;
         seed_user(&mut transaction, 1).await?;
         let mut repository = SqlxUploadRepository::new(&mut transaction);
-        // 10 chunks over 40 bytes: bits 0, 3 and 9 are set across two bytes.
         let created = repository.create(upload(0, 1, 40, &[], false)?).await?;
 
         // Act
@@ -705,15 +694,12 @@ mod tests {
         assert!(finished.chunk_bitmap().is_received(0)?);
         assert!(finished.chunk_bitmap().is_received(1)?);
         assert_eq!(found.first(), Some(&finished));
-        // The finished session's chunk rows are removed in the same transaction.
         let chunks: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM upload_chunk WHERE upload_id = ?")
                 .bind(created.id())
                 .fetch_one(&mut *transaction)
                 .await?;
         assert_eq!(chunks, 0);
-        // An unfinished upload is the expected not-complete-yet constraint, so
-        // the adapter logs it once at `warn`, never as a dependency fault.
         logs_assert(|lines| {
             let count = lines.iter().filter(|line| line.contains("WARN")).count();
             (count == 1).then_some(()).ok_or_else(|| {
@@ -788,8 +774,6 @@ mod tests {
 
         // Assert
         assert!(matches!(result, Err(RepositoryError::ConcurrencyConflict)));
-        // Losing the once-only transition to another writer is a genuine
-        // dependency fault, so the adapter logs it once at `error`.
         logs_assert(|lines| {
             let count = lines.iter().filter(|line| line.contains("ERROR")).count();
             (count == 1).then_some(()).ok_or_else(|| {

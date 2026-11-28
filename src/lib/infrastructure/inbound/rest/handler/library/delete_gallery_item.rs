@@ -1,3 +1,5 @@
+//! The `delete_gallery_item` handler: delete a gallery item.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 
@@ -8,7 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::{parse_gallery_id, p
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Map a delete-gallery-item error to its API error.
 impl From<DeleteGalleryItemError> for ApiError {
     fn from(err: DeleteGalleryItemError) -> Self {
         match err {
@@ -22,12 +23,6 @@ impl From<DeleteGalleryItemError> for ApiError {
     }
 }
 
-/// Delete one item of a gallery by its identifiers.
-///
-/// Removing an item requires the `Delete` action on the gallery, which its owner
-/// and the Root Admin hold. The item is scoped to the gallery named in the path.
-/// The item and its media row are removed; the backing file row is removed only
-/// where the caller may view the file, and the stored bytes are never touched.
 #[utoipa::path(
     delete,
     operation_id = "delete_gallery_item",
@@ -76,6 +71,7 @@ impl From<DeleteGalleryItemError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Removing an item requires the `Delete` action on the gallery, which its owner\nand the Root Admin hold. The item is scoped to the gallery named in the path.\nThe item and its media row are removed; the backing file row is removed only\nwhere the caller may view the file, and the stored bytes are never touched.",
     summary = "Delete a gallery item"
 )]
 pub(crate) async fn delete_gallery_item(

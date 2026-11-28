@@ -9,19 +9,11 @@
 
 use crate::domain::model::{Edition, MediumSummary};
 
-/// Domain service holding the edition ordering rule.
-///
-/// The service is stateless: it receives the editions or candidates it operates
-/// on as parameters and holds no I/O.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) struct ReleaseOrder;
 
 impl ReleaseOrder {
-    /// Order the editions of one album, compact discs first.
-    ///
-    /// The partition is stable: the provider's relative order survives inside
-    /// each bucket, so the returned list adds no ranking of its own.
     #[must_use]
     pub(crate) fn order_editions(editions: Vec<Edition>) -> Vec<Edition> {
         let (compact_discs, others): (Vec<Edition>, Vec<Edition>) = editions
@@ -31,10 +23,6 @@ impl ReleaseOrder {
     }
 }
 
-/// Return whether `mediums` is non-empty and every medium is a compact disc.
-///
-/// An edition that reports no medium is not a compact-disc edition, and neither
-/// is one holding a compact disc beside another format.
 fn all_compact_discs(mediums: &[MediumSummary]) -> bool {
     !mediums.is_empty()
         && mediums
@@ -50,12 +38,10 @@ mod tests {
 
     use chrono::NaiveDate;
 
-    /// Build a medium summary of `format` at `position`.
     fn medium(format: MediumFormat, position: u32) -> MediumSummary {
         MediumSummary::new(format, position, 10)
     }
 
-    /// Build an edition with `id`, `status`, `date` and `formats`.
     fn edition(
         id: &str,
         status: Option<ReleaseStatus>,
@@ -82,18 +68,15 @@ mod tests {
         )
     }
 
-    /// Build a compact disc, the format the partition looks for.
     #[fixture]
     fn cd() -> MediumFormat {
         MediumFormat::Cd
     }
 
-    /// Build a vinyl medium, the format the partition sets aside.
     #[fixture]
     fn vinyl() -> MediumFormat {
         MediumFormat::Other("Vinyl".to_owned())
     }
-    /// The reference ids of `editions`, in order.
     fn edition_ids(editions: &[Edition]) -> Vec<&str> {
         editions
             .iter()

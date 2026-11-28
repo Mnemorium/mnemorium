@@ -1,3 +1,5 @@
+//! The `ReapUploads` use case.
+
 use std::ffi::OsStr;
 use std::future::Future;
 use std::pin::Pin;
@@ -16,26 +18,16 @@ use crate::domain::port::{
     UnitOfWorkFactory, UploadFilter, UploadRepository as _,
 };
 
-/// Bound after which a verification seal is considered stale, in seconds.
-///
-/// Twice the 30-second probe bound plus margin: a completion that dies between
-/// sealing and unsealing leaves the session writable again after this long.
 const SEAL_TIMEOUT_SECONDS: u64 = 300;
 
-/// Use case implementation for reaping upload sessions.
 pub(crate) struct ReapUploads<F, S> {
-    /// Maximum number of sessions or files one phase handles per run.
     batch_size: usize,
-    /// Lifetime of an upload session, in seconds.
     expiry_seconds: u64,
-    /// Storage adapter deleting staged content.
     file_storage: Arc<S>,
-    /// Factory opening the unit of work wrapping each phase.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage> ReapUploads<F, S> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -84,7 +76,7 @@ where
                     })
             };
 
-            // Phase 1: expired pending sessions and their staged content. The
+            // important: Phase 1: expired pending sessions and their staged content. The
             // file is removed before the row, so a session never points at
             // content that is already gone, and the write lock keeps a
             // concurrent begin from creating a row that reuses the identifier.
@@ -128,8 +120,6 @@ where
                 .await
                 .map_err(|error| ReapUploadsError::Unknown(error.into()))?;
 
-            // Phase 2: a verification seal that outlived its bound. Unsealing
-            // makes the session completable again after a crashed completion.
             let mut unsealed = 0u64;
             let stale_before = elapsed(SEAL_TIMEOUT_SECONDS)?;
             let mut seal_unit_of_work = unit_of_work_factory
@@ -160,7 +150,7 @@ where
                 .await
                 .map_err(|error| ReapUploadsError::Unknown(error.into()))?;
 
-            // Phase 3: staging content no session owns. The listing is taken
+            // important: Phase 3: staging content no session owns. The listing is taken
             // first, then every entry is checked against the session rows under
             // the write lock: a concurrent begin either committed its row (so
             // its file is kept) or rolled back (and removed its own file).
@@ -174,7 +164,7 @@ where
                 .await
                 .map_err(|error| ReapUploadsError::Unknown(error.into()))?;
             for path in staged.iter().take(batch_size) {
-                // The staging layout names a file after the upload it belongs
+                // important: The staging layout names a file after the upload it belongs
                 // to; a name the layout does not produce is not a session's
                 // content, so it counts as an orphan.
                 let identifier = path
@@ -200,7 +190,7 @@ where
                     orphaned = orphaned.saturating_add(1);
                 }
             }
-            // The phase only reads; the rollback releases the write lock.
+            // important: The phase only reads; the rollback releases the write lock.
             let _rollback = staging_unit_of_work.rollback().await;
 
             Ok(ReapUploadsResponse::new(expired, orphaned, unsealed))
@@ -208,10 +198,6 @@ where
     }
 }
 
-/// Best-effort delete the staged file of `upload_id`.
-///
-/// A missing file is success, and the file-storage adapter owns the failure log
-/// (`OBS-002`), so a failed deletion is swallowed here.
 async fn discard_staged<S>(file_storage: &Arc<S>, upload_id: NumericID)
 where
     S: FileStorage,
@@ -220,9 +206,7 @@ where
         .delete_upload_file(&staged_path(upload_id))
         .await
         .is_err()
-    {
-        // The file-storage adapter owns the failure log (`OBS-002`).
-    }
+    {}
 }
 
 #[cfg(test)]
@@ -244,20 +228,13 @@ mod tests {
 
     type UseCase = ReapUploads<TestFactory, MockFileStorage>;
 
-    /// A use case under test together with the transaction-lifecycle flags of
-    /// its three phases.
     struct Harness {
-        /// Set when phase 1 committed.
         phase_one_committed: Arc<AtomicBool>,
-        /// Set when phase 3 rolled back its read-only unit of work.
         phase_three_rolled_back: Arc<AtomicBool>,
-        /// Set when phase 2 committed.
         phase_two_committed: Arc<AtomicBool>,
-        /// The use case under test.
         use_case: UseCase,
     }
 
-    /// Build a reaper whose three phases each open their own unit of work.
     fn use_case_with(
         phase_one: TestUow,
         phase_two: TestUow,
@@ -436,7 +413,6 @@ mod tests {
         let response = harness.use_case.execute(ReapUploadsCommand::new()).await?;
 
         // Assert: the expired session and its staging file are removed, and its
-        // resource row goes with it.
         assert_eq!(response.expired(), 1);
         assert_eq!(response.orphaned(), 0);
         assert_eq!(response.unsealed(), 0);
@@ -712,7 +688,6 @@ mod tests {
         let response = harness.use_case.execute(ReapUploadsCommand::new()).await?;
 
         // Assert: the run never logs a path or a file name; the driver reports
-        // the aggregate counts (`OBS-003`).
         assert_eq!(response.orphaned(), 1);
         assert!(
             !logs_contain("data/uploads"),

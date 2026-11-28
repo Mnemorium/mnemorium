@@ -1,3 +1,5 @@
+//! The `AddGalleryItem` use case.
+
 use crate::application::authorization::authorize;
 use std::future::Future;
 use std::pin::Pin;
@@ -19,14 +21,11 @@ use crate::domain::port::{
     VideoRepository as _,
 };
 
-/// Use case implementation for adding one of the caller's media to a gallery.
 pub(crate) struct AddGalleryItem<F> {
-    /// Factory opening the unit of work wrapping the addition.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> AddGalleryItem<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -224,10 +223,6 @@ where
                     })
                     .await
                     .map_err(|error| AddGalleryItemError::Unknown(error.into()))?;
-                // The asset follows the item that names it, so the item's owner,
-                // grants and visibility decide the read of its bytes
-                // (`REQ-AUTHORIZATION-025`, `SCN-AUTHORIZATION-025-B`). The
-                // stored owner is the uploader, never the caller attaching it.
                 let asset = match media {
                     GalleryItemMedia::Image(id) => ResourceRef::new(ResourceKind::Image, id),
                     GalleryItemMedia::Video(id) => ResourceRef::new(ResourceKind::Video, id),
@@ -275,7 +270,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -675,7 +669,6 @@ mod tests {
     #[tokio::test]
     async fn add_gallery_item_admin_adds_other_users_media() -> Result<(), Box<dyn Error>> {
         // Arrange: `file.use` grants an Admin `ALL`, so an Admin may reference
-        // another caller's file (a Standard user may not).
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,
@@ -1152,7 +1145,6 @@ mod tests {
     #[tokio::test]
     async fn add_gallery_item_scope_conflict_returns_conflict() -> Result<(), Box<dyn Error>> {
         // Arrange: the repository guard rejects the item because the medium's
-        // scope does not admit a gallery.
         let mut users = MockUserRepository::new();
         (move |users: &mut MockUserRepository,
                caller_id: i64,

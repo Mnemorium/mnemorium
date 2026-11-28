@@ -1,3 +1,5 @@
+//! The SQLite `Image` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::{Image, Orientation};
@@ -10,14 +12,11 @@ use super::model::{
 
 use super::query_filter::push_filter;
 
-/// Repository persisting images, backed by a `SQLite` transaction.
 pub(crate) struct SqlxImageRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxImageRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -120,7 +119,6 @@ impl ImageRepository for SqlxImageRepository<'_> {
     }
 }
 
-/// Map the domain orientation to its persisted representation.
 fn sqlx_orientation(orientation: Orientation) -> SqlxOrientation {
     match orientation {
         Orientation::Landscape => SqlxOrientation::Landscape,
@@ -129,7 +127,6 @@ fn sqlx_orientation(orientation: Orientation) -> SqlxOrientation {
     }
 }
 
-/// Map a persisted image row back to the domain model.
 fn domain_image(row: SqlxImage) -> Result<Image, RepositoryError> {
     let orientation = match row.orientation {
         SqlxOrientation::Landscape => Orientation::Landscape,
@@ -166,7 +163,6 @@ mod tests {
     use rstest::rstest;
     use std::error::Error;
 
-    /// Build a domain image.
     fn image(
         image_id: i64,
         file_id: i64,
@@ -517,7 +513,6 @@ mod tests {
         seed_covered_owners(&pool, 1).await?;
 
         // Assert: every owner stores the image as its cover and the first
-        // attachment marked it LIBRARY.
         let covers: Vec<Option<i64>> = vec![
             sqlx::query_scalar("SELECT cover_image_id FROM movie")
                 .fetch_one(&pool)

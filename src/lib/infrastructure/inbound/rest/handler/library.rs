@@ -1,114 +1,60 @@
-/// The library context endpoints.
+//! The `library` handler module: its routes and the representations shared by its handlers.
+
 mod delete_gallery;
-/// The library context endpoints.
 mod delete_gallery_item;
-/// The library context endpoints.
 mod delete_playlist;
-/// The library context endpoints.
 mod delete_playlist_track;
-/// The library context endpoints.
 mod get_album;
-/// The library context endpoints.
 mod get_album_list;
-/// The library context endpoints.
 mod get_album_medium;
-/// The library context endpoints.
 mod get_album_track;
-/// The library context endpoints.
 mod get_album_track_list;
-/// The library context endpoints.
 mod get_gallery;
-/// The library context endpoints.
 mod get_gallery_item;
-/// The library context endpoints.
 mod get_gallery_item_list;
-/// The library context endpoints.
 mod get_gallery_list;
-/// The library context endpoints.
 mod get_movie;
-/// The library context endpoints.
 mod get_movie_identify;
-/// The library context endpoints.
 mod get_movie_identify_metadata;
-/// The library context endpoints.
 mod get_movie_list;
-/// The library context endpoints.
 mod get_music_group;
-/// The library context endpoints.
 mod get_music_group_list;
-/// The library context endpoints.
 mod get_music_identify;
-/// The library context endpoints.
 mod get_music_identify_metadata;
-/// The library context endpoints.
 mod get_playlist;
-/// The library context endpoints.
 mod get_playlist_list;
-/// The library context endpoints.
 mod get_playlist_track;
-/// The library context endpoints.
 mod get_playlist_track_list;
-/// The library context endpoints.
 mod get_series;
-/// The library context endpoints.
 mod get_series_episode;
-/// The library context endpoints.
 mod get_series_episode_list;
-/// The library context endpoints.
 mod get_series_identify;
-/// The library context endpoints.
 mod get_series_identify_metadata;
-/// The library context endpoints.
 mod get_series_list;
-/// The library context endpoints.
 mod get_series_season;
-/// The library context endpoints.
 mod patch_album;
-/// The library context endpoints.
 mod patch_album_track;
-/// The library context endpoints.
 mod patch_movie;
-/// The library context endpoints.
 mod patch_music_group;
-/// The library context endpoints.
 mod patch_playlist;
-/// The library context endpoints.
 mod patch_series;
-/// The library context endpoints.
 mod patch_series_episode;
-/// The library context endpoints.
 mod patch_series_season;
-/// The library context endpoints.
 mod post_album;
-/// The library context endpoints.
 mod post_album_apply;
-/// The library context endpoints.
 mod post_gallery;
-/// The library context endpoints.
 mod post_gallery_item;
-/// The library context endpoints.
 mod post_movie;
-/// The library context endpoints.
 mod post_movie_apply;
-/// The library context endpoints.
 mod post_music_group;
-/// The library context endpoints.
 mod post_playlist;
-/// The library context endpoints.
 mod post_series;
-/// The library context endpoints.
 mod post_series_apply;
-/// The library context endpoints.
 mod post_series_episode_apply;
-/// The library context endpoints.
 mod put_album_medium;
-/// The library context endpoints.
 mod put_album_track;
-/// The library context endpoints.
 mod put_playlist_track;
-/// The library context endpoints.
 mod put_series_episode;
-/// The library context endpoints.
 mod put_series_season;
 
 pub(crate) use self::get_album_list::ListAlbumsQuery;
@@ -159,30 +105,24 @@ use crate::infrastructure::inbound::rest::middleware::authenticate;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, Link, SelfLinks};
 use crate::infrastructure::outbound::jwt::JwtTokenProvider;
 
-/// Date format of the release dates the album and track representations carry.
 pub(crate) const DATE_FORMAT: &str = "%Y-%m-%d";
 
-/// The video metadata providers the video routes serve (`REQ-API-018`).
 #[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[schema(description = "The video metadata providers the video routes serve (`REQ-API-018`).")]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub(crate) enum VideoProviderRequest {
-    /// The Open Movie Database.
     Omdb,
-    /// The Movie Database.
     Tmdb,
 }
 
-/// Kind of music work a query or a route names (`REQ-API-018`).
 #[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[schema(description = "Kind of music work a query or a route names (`REQ-API-018`).")]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub(crate) enum MusicKindRequest {
-    /// The abstract album, independent of any one edition.
     Album,
-    /// One performance, independent of the release it appears on.
     Recording,
-    /// One edition of an album.
     Release,
 }
 
@@ -196,41 +136,32 @@ impl From<MusicKindRequest> for MusicKind {
     }
 }
 
-/// The music metadata provider the music routes serve (`REQ-API-018`).
 #[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[schema(description = "The music metadata provider the music routes serve (`REQ-API-018`).")]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub(crate) enum MusicProviderRequest {
-    /// `MusicBrainz`, which serves music metadata.
     MusicBrainz,
 }
 
-/// A production type named by an album create or update body.
 #[derive(Debug, Clone, Copy, serde::Deserialize, utoipa::ToSchema)]
+#[schema(description = "A production type named by an album create or update body.")]
 #[non_exhaustive]
 pub(crate) enum ProductionTypeRequest {
-    /// Compilation of tracks from various sources.
     #[serde(rename = "COMPILATION")]
     Compilation,
-    /// Demo recording.
     #[serde(rename = "DEMO")]
     Demo,
-    /// Continuous DJ mix.
     #[serde(rename = "DJMIX")]
     DjMix,
-    /// Live recording.
     #[serde(rename = "LIVE")]
     Live,
-    /// Mixtape.
     #[serde(rename = "MIXTAPE")]
     Mixtape,
-    /// Remix.
     #[serde(rename = "REMIX")]
     Remix,
-    /// Soundtrack.
     #[serde(rename = "SOUNDTRACK")]
     Soundtrack,
-    /// Studio recording.
     #[serde(rename = "STUDIO")]
     Studio,
 }
@@ -250,22 +181,18 @@ impl From<ProductionTypeRequest> for ProductionType {
     }
 }
 
-/// HAL links exposed by a gallery representation.
-///
-/// The `self` link addresses the gallery; the `items` link exposes the alias
-/// path where its items are served.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a gallery representation.\n\nThe `self` link addresses the gallery; the `items` link exposes the alias\npath where its items are served."
+)]
 #[non_exhaustive]
 pub(crate) struct GalleryLinks {
-    /// Link to the item collection of the gallery.
     pub items: Link,
-    /// Link to the gallery resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl GalleryLinks {
-    /// Build the links of the gallery identified by `gallery_id`.
     #[must_use]
     fn for_gallery(gallery_id: NumericID) -> Self {
         Self {
@@ -275,24 +202,16 @@ impl GalleryLinks {
     }
 }
 
-/// Kind of the single medium a gallery item references.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(description = "Kind of the single medium a gallery item references.")]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub(crate) enum GalleryItemType {
-    /// The item references an image.
     Image,
-    /// The item references a video.
     Video,
 }
 
 impl GalleryItemType {
-    /// Parse a medium kind from its wire representation (`image`, `video`).
-    ///
-    /// Returns `None` when `value` is not a member of the discrete list, so the
-    /// inbound handler can classify the rejection as `enum_validation_failed`
-    /// (`OBS-006`). The names match the `serde(rename_all = "lowercase")`
-    /// representation of [`GalleryItemType`].
     #[must_use]
     pub(crate) fn from_wire(value: &str) -> Option<Self> {
         match value {
@@ -302,7 +221,6 @@ impl GalleryItemType {
         }
     }
 
-    /// Build the medium reference of `media_id` for this kind.
     #[must_use]
     pub(crate) fn media(self, media_id: NumericID) -> GalleryItemMedia {
         match self {
@@ -321,26 +239,19 @@ impl From<GalleryItemMedia> for GalleryItemType {
     }
 }
 
-/// One item of a gallery, without the metadata of its medium.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One item of a gallery, without the metadata of its medium.")]
 #[non_exhaustive]
 pub(crate) struct GalleryItemResponse {
-    /// Date and time at which the item was added.
     #[schema(format = "date-time")]
     pub added_at: String,
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Unique identifier of the item.
     pub id: NumericID,
-    /// Link to the item resource itself.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// Identifier of the referenced medium.
     pub media_id: NumericID,
-    /// Kind of the referenced medium.
     #[serde(rename = "type")]
     pub media_type: GalleryItemType,
-    /// Name of the item: the image name, or the file path for a video.
     pub name: String,
 }
 
@@ -360,31 +271,23 @@ impl From<&GalleryItemSummary> for GalleryItemResponse {
     }
 }
 
-/// Detailed item of a gallery, returned by the item endpoints.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Detailed item of a gallery, returned by the item endpoints.")]
 #[non_exhaustive]
 pub(crate) struct GalleryItemDetailResponse {
-    /// Date and time at which the item was added.
     #[schema(format = "date-time")]
     pub added_at: String,
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Unique identifier of the item.
     pub id: NumericID,
-    /// Link to the item resource itself.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// Identifier of the referenced medium.
     pub media_id: NumericID,
-    /// Kind of the referenced medium.
     #[serde(rename = "type")]
     pub media_type: GalleryItemType,
-    /// Name of the item: the image name, or the file path for a video.
     pub name: String,
 }
 
 impl GalleryItemDetailResponse {
-    /// Assemble the detailed item from its parts.
     fn new(
         gallery_id: NumericID,
         item_id: NumericID,
@@ -431,33 +334,23 @@ impl From<AddGalleryItemResponse> for GalleryItemDetailResponse {
     }
 }
 
-/// Gallery returned by a successful lookup or creation.
-///
-/// On a collection listing, `items` stays empty and `item_count` communicates
-/// the size of the gallery.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "Gallery returned by a successful lookup or creation.\n\nOn a collection listing, `items` stays empty and `item_count` communicates\nthe size of the gallery."
+)]
 #[non_exhaustive]
 pub(crate) struct GalleryResponse {
-    /// Date and time at which the gallery was created.
     #[schema(format = "date-time")]
     pub created_at: String,
-    /// Unique identifier of the gallery.
     pub id: NumericID,
-    /// Whether any authenticated user may read the gallery.
     pub is_public: bool,
-    /// Number of items the gallery contains.
     pub item_count: usize,
-    /// Items of the gallery, ordered by position.
     pub items: Vec<GalleryItemResponse>,
-    /// Date and time of the last modification of the gallery.
     #[schema(format = "date-time")]
     pub last_modified_at: String,
-    /// Links to the gallery and its item collection.
     #[serde(rename = "_links")]
     pub links: GalleryLinks,
-    /// Name of the gallery.
     pub name: String,
-    /// Identifier of the owning user, absent for the system gallery.
     pub owner_id: Option<NumericID>,
 }
 
@@ -513,27 +406,20 @@ impl From<GetGalleryResponseData> for GalleryResponse {
     }
 }
 
-/// HAL links exposed by a music album representation.
-///
-/// The `self` link addresses the album; the album's mediums are embedded in the
-/// representation and each medium carries its own links. A cover is exposed as
-/// the `cover` link when the album stores artwork, and the group the album
-/// belongs to is exposed as the `group` link.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music album representation.\n\nThe `self` link addresses the album; the album's mediums are embedded in the\nrepresentation and each medium carries its own links. A cover is exposed as\nthe `cover` link when the album stores artwork, and the group the album\nbelongs to is exposed as the `group` link."
+)]
 #[non_exhaustive]
 pub(crate) struct AlbumLinks {
-    /// Link to the album's cover image, when the album stores artwork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<Link>,
-    /// Link to the music group the album belongs to.
     pub group: Link,
-    /// Link to the album resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl AlbumLinks {
-    /// Build the links of the album identified by `album_id`.
     #[must_use]
     fn for_album(
         album_id: NumericID,
@@ -548,24 +434,19 @@ impl AlbumLinks {
     }
 }
 
-/// HAL links exposed by a music medium representation.
-///
-/// The `self` link addresses the medium, the `album` link the album that holds
-/// it, and the `tracks` link the medium's track collection.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music medium representation.\n\nThe `self` link addresses the medium, the `album` link the album that holds\nit, and the `tracks` link the medium's track collection."
+)]
 #[non_exhaustive]
 pub(crate) struct MediumLinks {
-    /// Link to the album that holds the medium.
     pub album: Link,
-    /// Link to the medium resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
-    /// Link to the track collection of the medium.
     pub tracks: Link,
 }
 
 impl MediumLinks {
-    /// Build the links of the medium identified by its album and index.
     #[must_use]
     fn for_medium(album_id: NumericID, medium_index: u8) -> Self {
         Self {
@@ -580,24 +461,19 @@ impl MediumLinks {
     }
 }
 
-/// One medium of a music album.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One medium of a music album.")]
 #[non_exhaustive]
 pub(crate) struct MediumResponse {
-    /// Album-scoped index of the medium.
     pub index: u8,
-    /// Links to the medium, its album and its track collection.
     #[serde(rename = "_links")]
     pub links: MediumLinks,
-    /// Stored type of the medium (`CD` or `DIGITAL`).
     #[serde(rename = "type")]
     pub medium_type: String,
-    /// Number of recordings the medium sequences.
     pub track_count: usize,
 }
 
 impl MediumResponse {
-    /// Assemble a medium representation from its parts.
     #[must_use]
     pub(crate) fn new(
         album_id: NumericID,
@@ -625,37 +501,22 @@ impl From<GetAlbumMediumResponse> for MediumResponse {
     }
 }
 
-/// HAL links exposed by a music album collection representation.
-///
-/// The `self` link addresses the collection view the representation is about,
-/// `next` and `prev` navigate that same view when another page exists, and the
-/// templated `search` link exposes the collection filters. The active filter
-/// and the page size are carried into every link so a filtered or paginated
-/// listing stays navigable.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music album collection representation.\n\nThe `self` link addresses the collection view the representation is about,\n`next` and `prev` navigate that same view when another page exists, and the\ntemplated `search` link exposes the collection filters. The active filter\nand the page size are carried into every link so a filtered or paginated\nlisting stays navigable."
+)]
 #[non_exhaustive]
 pub(crate) struct AlbumListLinks {
-    /// Link to the next page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Link>,
-    /// Link to the previous page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev: Option<Link>,
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl AlbumListLinks {
-    /// Build the links of a music album collection page.
-    ///
-    /// `query` carries the active filter, `limit` and `offset` are the
-    /// effective page, `returned` is the number of albums in the page and
-    /// `total` the number of matching albums before pagination. `next` is
-    /// exposed when the page ends before `total`; `prev` is exposed when the
-    /// page does not start at the first album.
     #[must_use]
     pub(crate) fn for_page(
         query: &ListAlbumsQuery,
@@ -677,18 +538,14 @@ impl AlbumListLinks {
     }
 }
 
-/// One album of a catalog listing: its identifier, name and cover.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One album of a catalog listing: its identifier, name and cover.")]
 #[non_exhaustive]
 pub(crate) struct AlbumSummary {
-    /// Identifier of the image holding the album's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Unique identifier of the album.
     pub id: NumericID,
-    /// Links to the album and its cover.
     #[serde(rename = "_links")]
     pub links: AlbumLinks,
-    /// Name of the album.
     pub name: String,
 }
 
@@ -707,51 +564,38 @@ impl From<&ListAlbumsItem> for AlbumSummary {
     }
 }
 
-/// The partial album representations embedded in a catalog page.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The partial album representations embedded in a catalog page.")]
 #[non_exhaustive]
 pub(crate) struct AlbumEmbedded {
-    /// The albums of the returned page.
     pub items: Vec<AlbumSummary>,
 }
 
-/// Music albums matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Music albums matching the requested filters.")]
 #[non_exhaustive]
 pub(crate) struct AlbumListResponse {
-    /// The partial albums of the returned page.
     #[serde(rename = "_embedded")]
     pub embedded: AlbumEmbedded,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: AlbumListLinks,
 }
 
-/// A music album representation.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "A music album representation.")]
 #[non_exhaustive]
 pub(crate) struct AlbumResponse {
-    /// Identifier of the image holding the album's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Genres of the album, ordered by genre identifier.
     pub genres: Vec<String>,
-    /// Unique identifier of the album.
     pub id: NumericID,
-    /// Links to the album.
     #[serde(rename = "_links")]
     pub links: AlbumLinks,
-    /// Mediums of the album, ordered by medium index.
     pub mediums: Vec<MediumResponse>,
-    /// Name of the album.
     pub name: String,
-    /// Production type of the album, when set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub production_type: Option<String>,
-    /// Date of the release of the album, in `YYYY-MM-DD` form, or `null` when
-    /// the provider reports none.
     #[schema(format = "date")]
     pub release_date: Option<String>,
-    /// Number of tracks the album contains.
     pub track_count: usize,
 }
 
@@ -863,7 +707,6 @@ impl From<&MusicAlbum> for AlbumResponse {
 }
 
 impl MediumResponse {
-    /// Build the representation of the medium at `medium_index` of `album`.
     #[must_use]
     pub(crate) fn from_album(album: &MusicAlbum, medium_index: u8) -> Option<Self> {
         album
@@ -882,8 +725,6 @@ impl MediumResponse {
 }
 
 impl TrackResponse {
-    /// Build the representation of the track at `(medium_index, track_index)`
-    /// of `album`.
     #[must_use]
     pub(crate) fn from_album(
         album: &MusicAlbum,
@@ -911,23 +752,19 @@ impl TrackResponse {
     }
 }
 
-/// HAL links exposed by a music group representation.
-///
-/// The `self` link addresses the group and the `cover` link its artwork, when
-/// the group stores one.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music group representation.\n\nThe `self` link addresses the group and the `cover` link its artwork, when\nthe group stores one."
+)]
 #[non_exhaustive]
 pub(crate) struct MusicGroupLinks {
-    /// Link to the group's cover image, when the group stores artwork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<Link>,
-    /// Link to the group resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl MusicGroupLinks {
-    /// Build the links of the group identified by `group_id`.
     #[must_use]
     fn for_group(group_id: NumericID, cover_image_id: Option<NumericID>) -> Self {
         Self {
@@ -937,23 +774,18 @@ impl MusicGroupLinks {
     }
 }
 
-/// A music group representation.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "A music group representation.")]
 #[non_exhaustive]
 pub(crate) struct MusicGroupResponse {
-    /// Identifier of the image holding the group's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Unique identifier of the group.
     pub id: NumericID,
-    /// Links to the group and its cover.
     #[serde(rename = "_links")]
     pub links: MusicGroupLinks,
-    /// Stage name of the group.
     pub name: String,
 }
 
 impl MusicGroupResponse {
-    /// Assemble a group representation from its parts.
     #[must_use]
     pub(crate) fn new(
         group_id: NumericID,
@@ -989,35 +821,22 @@ impl From<&GetMusicGroupResponseData> for MusicGroupResponse {
     }
 }
 
-/// HAL links exposed by a music group collection representation.
-///
-/// The `self` link addresses the collection view the representation is about,
-/// `next` and `prev` navigate that same view when another page exists, and the
-/// templated `search` link exposes the collection filters. The active filter
-/// and the page size are carried into every link so a filtered or paginated
-/// listing stays navigable.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music group collection representation.\n\nThe `self` link addresses the collection view the representation is about,\n`next` and `prev` navigate that same view when another page exists, and the\ntemplated `search` link exposes the collection filters. The active filter\nand the page size are carried into every link so a filtered or paginated\nlisting stays navigable."
+)]
 #[non_exhaustive]
 pub(crate) struct MusicGroupListLinks {
-    /// Link to the next page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Link>,
-    /// Link to the previous page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev: Option<Link>,
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl MusicGroupListLinks {
-    /// Build the links of a music group collection page.
-    ///
-    /// `query` carries the active filter, `limit` and `offset` are the
-    /// effective page, `returned` is the number of groups in the page and
-    /// `total` the number of matching groups before pagination.
     #[must_use]
     pub(crate) fn for_page(
         query: &ListMusicGroupsQuery,
@@ -1039,45 +858,36 @@ impl MusicGroupListLinks {
     }
 }
 
-/// The partial group representations embedded in a catalog page.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The partial group representations embedded in a catalog page.")]
 #[non_exhaustive]
 pub(crate) struct MusicGroupEmbedded {
-    /// The groups of the returned page.
     pub items: Vec<MusicGroupResponse>,
 }
 
-/// Music groups matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Music groups matching the requested filters.")]
 #[non_exhaustive]
 pub(crate) struct MusicGroupListResponse {
-    /// The partial groups of the returned page.
     #[serde(rename = "_embedded")]
     pub embedded: MusicGroupEmbedded,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: MusicGroupListLinks,
 }
 
-/// HAL links exposed by a music track representation.
-///
-/// The `self` link addresses the track, the `album` link the album that holds
-/// it, the `medium` link the medium that sequences it, and the `cover` link the
-/// artwork the recording reports.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music track representation.\n\nThe `self` link addresses the track, the `album` link the album that holds\nit, the `medium` link the medium that sequences it, and the `cover` link the\nartwork the recording reports."
+)]
 #[non_exhaustive]
 pub(crate) struct TrackLinks {
-    /// Link to the album the track belongs to.
     pub album: Link,
-    /// Link to the medium the track is placed in.
     pub medium: Link,
-    /// Link to the track resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl TrackLinks {
-    /// Build the links of a track identified by its album, medium and index.
     #[must_use]
     fn for_track(album_id: NumericID, medium_index: u8, track_index: u8) -> Self {
         Self {
@@ -1092,37 +902,27 @@ impl TrackLinks {
     }
 }
 
-/// Tracks of one music album.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Tracks of one music album.")]
 #[non_exhaustive]
 pub(crate) struct TrackListResponse {
-    /// The tracks of the album.
     pub items: Vec<TrackResponse>,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
 }
 
-/// One music track of an album medium.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One music track of an album medium.")]
 #[non_exhaustive]
 pub(crate) struct TrackResponse {
-    /// Identifier of the album the track belongs to.
     pub album_id: NumericID,
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Track index: the position of the track within its medium.
     pub id: u8,
-    /// ISRC code of the recording, when set.
     pub isrc_code: Option<String>,
-    /// Links to the track, its album and its medium.
     #[serde(rename = "_links")]
     pub links: TrackLinks,
-    /// Album-scoped index of the medium the track is placed in.
     pub medium_index: u8,
-    /// Name of the recording, when it has one.
     pub name: Option<String>,
-    /// Identifier of the shared recording the track places.
     pub recording_id: NumericID,
 }
 
@@ -1160,18 +960,15 @@ impl From<GetAlbumTrackResponse> for TrackResponse {
     }
 }
 
-/// One name a provider credits for an album, a release or a recording.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One name a provider credits for an album, a release or a recording.")]
 #[non_exhaustive]
 pub(crate) struct ArtistCreditResponse {
-    /// Phrase the provider places after the name, when it reports one.
     pub join_phrase: Option<String>,
-    /// Name the provider credits.
     pub name: String,
 }
 
 impl ArtistCreditResponse {
-    /// Build the representation of an artist credit.
     #[must_use]
     pub(crate) fn new(credit: &ArtistCredit) -> Self {
         Self {
@@ -1181,21 +978,17 @@ impl ArtistCreditResponse {
     }
 }
 
-/// Opaque reference to one item at a metadata provider.
-///
-/// The reference is provider-tagged: an identifier one provider issued means
-/// nothing to another, so every reference names the provider that owns it.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "Opaque reference to one item at a metadata provider.\n\nThe reference is provider-tagged: an identifier one provider issued means\nnothing to another, so every reference names the provider that owns it."
+)]
 #[non_exhaustive]
 pub(crate) struct MusicReferenceResponse {
-    /// Identifier the provider issued.
     pub id: String,
-    /// Provider that issued the identifier (`musicbrainz`).
     pub provider: String,
 }
 
 impl MusicReferenceResponse {
-    /// Build the representation of an external reference.
     #[must_use]
     pub(crate) fn new(reference: &ExternalRef) -> Self {
         Self {
@@ -1205,20 +998,16 @@ impl MusicReferenceResponse {
     }
 }
 
-/// One medium of an identified release.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One medium of an identified release.")]
 #[non_exhaustive]
 pub(crate) struct MusicMediumResponse {
-    /// Format the provider reports (`CD`, or the provider's own name for it).
     pub format: String,
-    /// Album-scoped position of the medium, starting at one.
     pub index: u32,
-    /// Number of tracks the medium carries.
     pub track_count: u32,
 }
 
 impl MusicMediumResponse {
-    /// Build the representation of a medium summary.
     #[must_use]
     pub(crate) fn new(medium: &MediumSummary) -> Self {
         let format = match medium.format() {
@@ -1233,24 +1022,19 @@ impl MusicMediumResponse {
     }
 }
 
-/// HAL links exposed by a film representation.
-///
-/// The `self` link addresses the film; the video is embedded in the
-/// representation and carries no links of its own. A cover is exposed as the
-/// `cover` link when the film stores artwork.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a film representation.\n\nThe `self` link addresses the film; the video is embedded in the\nrepresentation and carries no links of its own. A cover is exposed as the\n`cover` link when the film stores artwork."
+)]
 #[non_exhaustive]
 pub(crate) struct MovieLinks {
-    /// Link to the film's cover image, when the film stores artwork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<Link>,
-    /// Link to the film resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl MovieLinks {
-    /// Build the links of the film identified by `movie_id`.
     #[must_use]
     fn for_movie(movie_id: NumericID, cover_image_id: Option<NumericID>) -> Self {
         Self {
@@ -1260,23 +1044,16 @@ impl MovieLinks {
     }
 }
 
-/// The video backing a film or an episode.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The video backing a film or an episode.")]
 #[non_exhaustive]
 pub(crate) struct VideoResponse {
-    /// Codec of the video.
     pub codec: String,
-    /// Duration of the video, in milliseconds.
     pub duration_ms: f64,
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Height of the video, in pixels.
     pub height: i64,
-    /// Unique identifier of the video.
     pub id: NumericID,
-    /// Scan type of the video.
     pub scan_type: ScanType,
-    /// Width of the video, in pixels.
     pub width: i64,
 }
 
@@ -1294,18 +1071,15 @@ impl From<&Video> for VideoResponse {
     }
 }
 
-/// An opaque provider reference.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "An opaque provider reference.")]
 #[non_exhaustive]
 pub(crate) struct VideoReferenceResponse {
-    /// Identifier the provider issued for the item.
     pub id: String,
-    /// Provider that issued the identifier.
     pub provider: String,
 }
 
 impl VideoReferenceResponse {
-    /// Build the representation of `reference`.
     #[must_use]
     pub(crate) fn new(reference: &ExternalRef) -> Self {
         Self {
@@ -1315,27 +1089,19 @@ impl VideoReferenceResponse {
     }
 }
 
-/// One video candidate the provider reported, shaped by its kind.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One video candidate the provider reported, shaped by its kind.")]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[non_exhaustive]
 pub(crate) enum VideoCandidateResponse {
-    /// A film.
     Movie {
-        /// Opaque reference the provider issued.
         reference: VideoReferenceResponse,
-        /// Title the provider reports.
         title: String,
-        /// Release year, when the provider reports one.
         year: Option<u32>,
     },
-    /// A show.
     Series {
-        /// Opaque reference the provider issued.
         reference: VideoReferenceResponse,
-        /// Title the provider reports.
         title: String,
-        /// First-air year, when the provider reports one.
         year: Option<u32>,
     },
 }
@@ -1360,25 +1126,19 @@ impl From<&Candidate> for VideoCandidateResponse {
     }
 }
 
-/// Candidates the configured provider reported, in its order.
-///
-/// `available` tells a configured provider apart from no provider at all: an
-/// empty `items` list is a search that ran and found nothing, while
-/// `available: false` is a surface the system cannot offer.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "Candidates the configured provider reported, in its order.\n\n`available` tells a configured provider apart from no provider at all: an\nempty `items` list is a search that ran and found nothing, while\n`available: false` is a surface the system cannot offer."
+)]
 #[non_exhaustive]
 pub(crate) struct VideoCandidateListResponse {
-    /// Whether a video metadata provider is configured.
     pub available: bool,
-    /// Candidates the provider reported, in its order.
     pub items: Vec<VideoCandidateResponse>,
-    /// Link to the search view the representation reports.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
 }
 
 impl VideoCandidateListResponse {
-    /// Build the representation of a completed search over `href`.
     #[must_use]
     pub(crate) fn new(href: &str, candidates: &[Candidate]) -> Self {
         Self {
@@ -1391,7 +1151,6 @@ impl VideoCandidateListResponse {
         }
     }
 
-    /// Build the representation of a surface with no configured provider.
     #[must_use]
     pub(crate) fn unavailable(href: &str) -> Self {
         Self {
@@ -1402,51 +1161,33 @@ impl VideoCandidateListResponse {
     }
 }
 
-/// The provider-independent metadata document of an identified video work.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The provider-independent metadata document of an identified video work.")]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[non_exhaustive]
 pub(crate) enum VideoMetadataResponse {
-    /// One episode.
     Episode {
-        /// Date the episode first aired, in `YYYY-MM-DD` form, when known.
         #[schema(format = "date")]
         air_date: Option<String>,
-        /// Index of the episode within its season.
         episode: u32,
-        /// Plot summary the provider reports.
         plot: String,
-        /// Index of the season within the show.
         season: u32,
-        /// Title the provider reports.
         title: String,
     },
-    /// One film.
     Movie {
-        /// Country of origin as an uppercase ISO 3166-1 alpha-2 code, when known.
         country_of_origin: Option<String>,
-        /// Genres from the shared vocabulary.
         genres: Vec<String>,
-        /// Plot summary the provider reports.
         plot: String,
-        /// Date the film was released, in `YYYY-MM-DD` form, when known.
         #[schema(format = "date")]
         release_date: Option<String>,
-        /// Title the provider reports.
         title: String,
     },
-    /// One show.
     Series {
-        /// Country of origin as an uppercase ISO 3166-1 alpha-2 code, when known.
         country_of_origin: Option<String>,
-        /// Date the show first aired, in `YYYY-MM-DD` form, when known.
         #[schema(format = "date")]
         first_air_date: Option<String>,
-        /// Genres from the shared vocabulary.
         genres: Vec<String>,
-        /// Plot summary the provider reports.
         plot: String,
-        /// Title the provider reports.
         title: String,
     },
 }
@@ -1506,26 +1247,20 @@ impl From<&MediaMetadata> for VideoMetadataResponse {
     }
 }
 
-/// The metadata document of one identified work, when one is available.
-///
-/// `available` tells a configured provider apart from no provider at all, so a
-/// client does not read an unconfigured system as a provider that could not
-/// resolve the reference.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(
+    description = "The metadata document of one identified work, when one is available.\n\n`available` tells a configured provider apart from no provider at all, so a\nclient does not read an unconfigured system as a provider that could not\nresolve the reference."
+)]
 #[non_exhaustive]
 pub(crate) struct VideoMetadataDocumentResponse {
-    /// Whether a video metadata provider is configured.
     pub available: bool,
-    /// Link to the resolve view the representation reports.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
-    /// The resolved document, absent when no provider is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<VideoMetadataResponse>,
 }
 
 impl VideoMetadataDocumentResponse {
-    /// Build the representation of a resolved document over `href`.
     #[must_use]
     pub(crate) fn new(href: &str, metadata: &MediaMetadata) -> Self {
         Self {
@@ -1535,7 +1270,6 @@ impl VideoMetadataDocumentResponse {
         }
     }
 
-    /// Build the representation of a surface with no configured provider.
     #[must_use]
     pub(crate) fn unavailable(href: &str) -> Self {
         Self {
@@ -1546,49 +1280,37 @@ impl VideoMetadataDocumentResponse {
     }
 }
 
-/// A provider reference in a video metadata apply body.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "A provider reference in a video metadata apply body.")]
 #[non_exhaustive]
 pub(crate) struct VideoApplyReferenceRequest {
-    /// Identifier the provider issued.
     #[schema(example = "27205")]
     pub id: String,
-    /// Provider that issued the identifier (`tmdb` or `omdb`).
     #[schema(value_type = VideoProviderRequest, example = "tmdb")]
     pub provider: String,
 }
 
-/// Payload to apply external metadata to a video catalogue entity.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to apply external metadata to a video catalogue entity.")]
 #[non_exhaustive]
 pub(crate) struct VideoApplyRequest {
-    /// Reference to the provider work.
     pub reference: VideoApplyReferenceRequest,
 }
 
-/// A film representation.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "A film representation.")]
 #[non_exhaustive]
 pub(crate) struct MovieResponse {
-    /// Country of origin of the film, when known.
     pub country_of_origin: Option<String>,
-    /// Identifier of the image holding the film's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Genres of the film, ordered by genre identifier.
     pub genres: Vec<String>,
-    /// Unique identifier of the film.
     pub id: NumericID,
-    /// Links to the film.
     #[serde(rename = "_links")]
     pub links: MovieLinks,
-    /// Name of the film.
     pub name: String,
-    /// Plot of the film.
     pub plot: String,
-    /// Date of the release of the film, in `YYYY-MM-DD` form, when known.
     #[schema(format = "date")]
     pub release_date: Option<String>,
-    /// Video backing the film.
     pub video: VideoResponse,
 }
 
@@ -1640,35 +1362,22 @@ impl From<&Movie> for MovieResponse {
     }
 }
 
-/// HAL links exposed by a film collection representation.
-///
-/// The `self` link addresses the collection view the representation is about,
-/// `next` and `prev` navigate that same view when another page exists, and the
-/// templated `search` link exposes the collection filters. The active filter
-/// and the page size are carried into every link so a filtered or paginated
-/// listing stays navigable.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a film collection representation.\n\nThe `self` link addresses the collection view the representation is about,\n`next` and `prev` navigate that same view when another page exists, and the\ntemplated `search` link exposes the collection filters. The active filter\nand the page size are carried into every link so a filtered or paginated\nlisting stays navigable."
+)]
 #[non_exhaustive]
 pub(crate) struct MovieListLinks {
-    /// Link to the next page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Link>,
-    /// Link to the previous page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev: Option<Link>,
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl MovieListLinks {
-    /// Build the links of a film collection page.
-    ///
-    /// `query` carries the active filter, `limit` and `offset` are the
-    /// effective page, `returned` is the number of films in the page and
-    /// `total` the number of matching films before pagination.
     #[must_use]
     pub(crate) fn for_page(
         query: &ListMoviesQuery,
@@ -1690,18 +1399,14 @@ impl MovieListLinks {
     }
 }
 
-/// One film of a catalog listing: its identifier, name and cover.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One film of a catalog listing: its identifier, name and cover.")]
 #[non_exhaustive]
 pub(crate) struct MovieSummary {
-    /// Identifier of the image holding the film's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Unique identifier of the film.
     pub id: NumericID,
-    /// Links to the film and its cover.
     #[serde(rename = "_links")]
     pub links: MovieLinks,
-    /// Name of the film.
     pub name: String,
 }
 
@@ -1716,44 +1421,36 @@ impl From<&ListMoviesItem> for MovieSummary {
     }
 }
 
-/// The partial film representations embedded in a catalog page.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The partial film representations embedded in a catalog page.")]
 #[non_exhaustive]
 pub(crate) struct MovieEmbedded {
-    /// The films of the returned page.
     pub items: Vec<MovieSummary>,
 }
 
-/// Films matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Films matching the requested filters.")]
 #[non_exhaustive]
 pub(crate) struct MovieListResponse {
-    /// The partial films of the returned page.
     #[serde(rename = "_embedded")]
     pub embedded: MovieEmbedded,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: MovieListLinks,
 }
 
-/// HAL links exposed by a show representation.
-///
-/// The `self` link addresses the show; the seasons are embedded and each
-/// season carries its own links. A cover is exposed as the `cover` link when
-/// the show stores artwork.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a show representation.\n\nThe `self` link addresses the show; the seasons are embedded and each\nseason carries its own links. A cover is exposed as the `cover` link when\nthe show stores artwork."
+)]
 #[non_exhaustive]
 pub(crate) struct SeriesLinks {
-    /// Link to the show's cover image, when the show stores artwork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<Link>,
-    /// Link to the show resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl SeriesLinks {
-    /// Build the links of the show identified by `series_id`.
     #[must_use]
     fn for_series(series_id: NumericID, cover_image_id: Option<NumericID>) -> Self {
         Self {
@@ -1763,28 +1460,21 @@ impl SeriesLinks {
     }
 }
 
-/// HAL links exposed by a season representation.
-///
-/// The `self` link addresses the season, the `series` link the show that holds
-/// it, and the `episodes` link the season's episode collection. A cover is
-/// exposed as the `cover` link when the season stores artwork.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a season representation.\n\nThe `self` link addresses the season, the `series` link the show that holds\nit, and the `episodes` link the season's episode collection. A cover is\nexposed as the `cover` link when the season stores artwork."
+)]
 #[non_exhaustive]
 pub(crate) struct SeriesSeasonLinks {
-    /// Link to the season's cover image, when the season stores artwork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<Link>,
-    /// Link to the episode collection of the season.
     pub episodes: Link,
-    /// Link to the season resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
-    /// Link to the show that holds the season.
     pub series: Link,
 }
 
 impl SeriesSeasonLinks {
-    /// Build the links of a season identified by its show and index.
     #[must_use]
     fn for_season(
         series_id: NumericID,
@@ -1804,24 +1494,19 @@ impl SeriesSeasonLinks {
     }
 }
 
-/// HAL links exposed by an episode representation.
-///
-/// The `self` link addresses the episode, the `series` link the show that holds
-/// it, and the `season` link the season that sequences it.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by an episode representation.\n\nThe `self` link addresses the episode, the `series` link the show that holds\nit, and the `season` link the season that sequences it."
+)]
 #[non_exhaustive]
 pub(crate) struct SeriesEpisodeLinks {
-    /// Link to the season that sequences the episode.
     pub season: Link,
-    /// Link to the episode resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
-    /// Link to the show that holds the episode.
     pub series: Link,
 }
 
 impl SeriesEpisodeLinks {
-    /// Build the links of an episode identified by its show, season and index.
     #[must_use]
     fn for_episode(series_id: NumericID, season_index: u32, episode_index: u32) -> Self {
         Self {
@@ -1836,27 +1521,20 @@ impl SeriesEpisodeLinks {
     }
 }
 
-/// One season of a show.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One season of a show.")]
 #[non_exhaustive]
 pub(crate) struct SeasonResponse {
-    /// Identifier of the image holding the season's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Number of episodes the season holds.
     pub episode_count: usize,
-    /// Series-scoped index of the season.
     pub index: u32,
-    /// Links to the season, its show and its episode collection.
     #[serde(rename = "_links")]
     pub links: SeriesSeasonLinks,
-    /// Name of the season, when set.
     pub name: Option<String>,
-    /// Identifier of the show holding the season.
     pub series_id: NumericID,
 }
 
 impl SeasonResponse {
-    /// Assemble a season representation from its parts.
     #[must_use]
     pub(crate) fn new(
         series_id: NumericID,
@@ -1888,29 +1566,20 @@ impl From<&GetSeriesSeasonResponse> for SeasonResponse {
     }
 }
 
-/// A show representation: its metadata and season summaries.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "A show representation: its metadata and season summaries.")]
 #[non_exhaustive]
 pub(crate) struct SeriesResponse {
-    /// Country of origin of the show, when known.
     pub country_of_origin: Option<String>,
-    /// Identifier of the image holding the show's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Date of the first airing of the show, in `YYYY-MM-DD` form, when known.
     #[schema(format = "date")]
     pub first_air_date: Option<String>,
-    /// Genres of the show, ordered by genre identifier.
     pub genres: Vec<String>,
-    /// Unique identifier of the show.
     pub id: NumericID,
-    /// Links to the show.
     #[serde(rename = "_links")]
     pub links: SeriesLinks,
-    /// Name of the show.
     pub name: String,
-    /// Plot of the show.
     pub plot: String,
-    /// Seasons of the show, ordered by index.
     pub seasons: Vec<SeasonResponse>,
 }
 
@@ -1970,18 +1639,14 @@ impl From<&Series> for SeriesResponse {
     }
 }
 
-/// One show of a listing: its identifier, name and cover.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One show of a listing: its identifier, name and cover.")]
 #[non_exhaustive]
 pub(crate) struct SeriesSummaryResponse {
-    /// Identifier of the image holding the show's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Unique identifier of the show.
     pub id: NumericID,
-    /// Links to the show.
     #[serde(rename = "_links")]
     pub links: SeriesLinks,
-    /// Name of the show.
     pub name: String,
 }
 
@@ -1996,29 +1661,22 @@ impl From<&ListSeriesItem> for SeriesSummaryResponse {
     }
 }
 
-/// HAL links exposed by a show collection representation.
-///
-/// The `self` link addresses the collection view the representation is about,
-/// `next` and `prev` navigate that same view when another page exists, and the
-/// templated `search` link exposes the collection filters.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a show collection representation.\n\nThe `self` link addresses the collection view the representation is about,\n`next` and `prev` navigate that same view when another page exists, and the\ntemplated `search` link exposes the collection filters."
+)]
 #[non_exhaustive]
 pub(crate) struct SeriesListLinks {
-    /// Link to the next page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Link>,
-    /// Link to the previous page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev: Option<Link>,
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl SeriesListLinks {
-    /// Build the links of a show collection page.
     #[must_use]
     pub(crate) fn for_page(
         query: &ListSeriesQuery,
@@ -2050,48 +1708,36 @@ impl SeriesListLinks {
     }
 }
 
-/// The partial show representations embedded in a catalog page.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "The partial show representations embedded in a catalog page.")]
 #[non_exhaustive]
 pub(crate) struct SeriesEmbedded {
-    /// The shows of the returned page.
     pub items: Vec<SeriesSummaryResponse>,
 }
 
-/// Shows matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Shows matching the requested filters.")]
 #[non_exhaustive]
 pub(crate) struct SeriesListResponse {
-    /// The partial shows of the returned page.
     #[serde(rename = "_embedded")]
     pub embedded: SeriesEmbedded,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: SeriesListLinks,
 }
 
-/// An episode representation.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "An episode representation.")]
 #[non_exhaustive]
 pub(crate) struct EpisodeResponse {
-    /// Date of the first airing of the episode, in `YYYY-MM-DD` form, when
-    /// known.
     #[schema(format = "date")]
     pub air_date: Option<String>,
-    /// Season-scoped index of the episode.
     pub id: u32,
-    /// Links to the episode, its show and its season.
     #[serde(rename = "_links")]
     pub links: SeriesEpisodeLinks,
-    /// Name of the episode.
     pub name: String,
-    /// Plot of the episode.
     pub plot: String,
-    /// Series-scoped index of the season holding the episode.
     pub season_index: u32,
-    /// Identifier of the show holding the episode.
     pub series_id: NumericID,
-    /// Video backing the episode.
     pub video: VideoResponse,
 }
 
@@ -2134,8 +1780,6 @@ impl From<&GetSeriesEpisodeResponse> for EpisodeResponse {
 }
 
 impl EpisodeResponse {
-    /// Assemble the representation of `episode` at the addressed show and
-    /// season.
     #[must_use]
     pub(crate) fn from_episode(series_id: NumericID, season_index: u32, episode: &Episode) -> Self {
         let episode_index = episode.index().value();
@@ -2152,37 +1796,29 @@ impl EpisodeResponse {
     }
 }
 
-/// Episodes of one season.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Episodes of one season.")]
 #[non_exhaustive]
 pub(crate) struct EpisodeListResponse {
-    /// The episodes of the season, ordered by index.
     pub items: Vec<EpisodeResponse>,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
 }
 
-/// HAL links exposed by a music playlist representation.
-///
-/// The `self` link addresses the canonical playlist; the `tracks` link exposes
-/// the alias route that serves the playlist with its embedded tracks. A cover
-/// is exposed as the `cover` link when the playlist stores artwork.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music playlist representation.\n\nThe `self` link addresses the canonical playlist; the `tracks` link exposes\nthe alias route that serves the playlist with its embedded tracks. A cover\nis exposed as the `cover` link when the playlist stores artwork."
+)]
 #[non_exhaustive]
 pub(crate) struct PlaylistLinks {
-    /// Link to the playlist's cover image, when the playlist stores artwork.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<Link>,
-    /// Link to the playlist resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
-    /// Link to the playlist's track alias.
     pub tracks: Link,
 }
 
 impl PlaylistLinks {
-    /// Build the links of the playlist identified by `playlist_id`.
     #[must_use]
     fn for_playlist(playlist_id: NumericID, cover_image_id: Option<NumericID>) -> Self {
         Self {
@@ -2195,22 +1831,18 @@ impl PlaylistLinks {
     }
 }
 
-/// HAL links exposed by a playlist track representation.
-///
-/// The `self` link addresses the track and the `playlist` link the playlist that
-/// sequences it.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a playlist track representation.\n\nThe `self` link addresses the track and the `playlist` link the playlist that\nsequences it."
+)]
 #[non_exhaustive]
 pub(crate) struct PlaylistTrackLinks {
-    /// Link to the playlist the track belongs to.
     pub playlist: Link,
-    /// Link to the track resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl PlaylistTrackLinks {
-    /// Build the links of a track identified by its playlist and index.
     #[must_use]
     fn for_track(playlist_id: NumericID, track_index: u32) -> Self {
         Self {
@@ -2222,27 +1854,20 @@ impl PlaylistTrackLinks {
     }
 }
 
-/// One track of a music playlist.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "One track of a music playlist.")]
 #[non_exhaustive]
 pub(crate) struct PlaylistTrackResponse {
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Zero-based index of the track within the playlist.
     pub id: u32,
-    /// ISRC code of the recording, when set.
     pub isrc_code: Option<String>,
-    /// Links to the track and its playlist.
     #[serde(rename = "_links")]
     pub links: PlaylistTrackLinks,
-    /// Name of the recording, when set.
     pub name: Option<String>,
-    /// Identifier of the shared recording the track places.
     pub recording_id: NumericID,
 }
 
 impl PlaylistTrackResponse {
-    /// Assemble a track representation from its parts.
     #[must_use]
     pub(crate) fn new(playlist_id: NumericID, track: &MusicRecording) -> Self {
         let index = track.index().playlist_index().unwrap_or_default();
@@ -2257,37 +1882,26 @@ impl PlaylistTrackResponse {
     }
 }
 
-/// A music playlist representation.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "A music playlist representation.")]
 #[non_exhaustive]
 pub(crate) struct PlaylistResponse {
-    /// Identifier of the image holding the playlist's artwork, when set.
     pub cover_image_id: Option<NumericID>,
-    /// Date and time of the creation of the playlist.
     #[schema(format = "date-time")]
     pub created_at: String,
-    /// Unique identifier of the playlist.
     pub id: NumericID,
-    /// Whether the playlist is visible to every user.
     pub is_public: bool,
-    /// Date and time of the last modification of the playlist.
     #[schema(format = "date-time")]
     pub last_modified_at: String,
-    /// Links to the playlist and its track alias.
     #[serde(rename = "_links")]
     pub links: PlaylistLinks,
-    /// Name of the playlist.
     pub name: String,
-    /// Identifier of the owning user.
     pub owner_id: NumericID,
-    /// Number of tracks the playlist holds.
     pub track_count: usize,
-    /// Tracks of the playlist, ordered by index.
     pub tracks: Vec<PlaylistTrackResponse>,
 }
 
 impl PlaylistResponse {
-    /// Assemble a playlist representation from a listed playlist item.
     #[must_use]
     pub(crate) fn from_listed(item: &ListPlaylistsItem) -> Self {
         Self {
@@ -2304,7 +1918,6 @@ impl PlaylistResponse {
         }
     }
 
-    /// Assemble a playlist representation from a hydrated playlist.
     #[must_use]
     pub(crate) fn from_playlist(playlist: &MusicPlaylist) -> Self {
         Self {
@@ -2326,31 +1939,22 @@ impl PlaylistResponse {
     }
 }
 
-/// HAL links exposed by a music playlist collection representation.
-///
-/// The `self` link addresses the collection view the representation is about,
-/// `next` and `prev` navigate that same view when another page exists, and the
-/// templated `search` link exposes the collection filters. The active filters
-/// and the page size are carried into every link so a filtered or paginated
-/// listing stays navigable.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(
+    description = "HAL links exposed by a music playlist collection representation.\n\nThe `self` link addresses the collection view the representation is about,\n`next` and `prev` navigate that same view when another page exists, and the\ntemplated `search` link exposes the collection filters. The active filters\nand the page size are carried into every link so a filtered or paginated\nlisting stays navigable."
+)]
 #[non_exhaustive]
 pub(crate) struct PlaylistListLinks {
-    /// Link to the next page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<Link>,
-    /// Link to the previous page, when one exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prev: Option<Link>,
-    /// Templated link exposing the collection's search filters.
     pub search: Link,
-    /// Link to the collection itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
 impl PlaylistListLinks {
-    /// Build the links of a playlist collection page.
     #[must_use]
     pub(crate) fn for_page(
         query: &ListPlaylistsQuery,
@@ -2384,18 +1988,15 @@ impl PlaylistListLinks {
     }
 }
 
-/// Playlists matching the requested filters.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Playlists matching the requested filters.")]
 #[non_exhaustive]
 pub(crate) struct PlaylistListResponse {
-    /// The playlists of the returned page.
     pub items: Vec<PlaylistResponse>,
-    /// Navigation links of the collection.
     #[serde(rename = "_links")]
     pub links: PlaylistListLinks,
 }
 
-/// Map a create-playlist error to its API error.
 impl From<CreatePlaylistError> for ApiError {
     fn from(err: CreatePlaylistError) -> Self {
         match err {
@@ -2412,7 +2013,6 @@ impl From<CreatePlaylistError> for ApiError {
     }
 }
 
-/// Map a list-playlists error to its API error.
 impl From<ListPlaylistsError> for ApiError {
     fn from(err: ListPlaylistsError) -> Self {
         match err {
@@ -2422,7 +2022,6 @@ impl From<ListPlaylistsError> for ApiError {
     }
 }
 
-/// Map a fetch-playlist error to its API error.
 impl From<GetPlaylistError> for ApiError {
     fn from(err: GetPlaylistError) -> Self {
         match err {
@@ -2433,7 +2032,6 @@ impl From<GetPlaylistError> for ApiError {
     }
 }
 
-/// Map a fetch-playlist-track error to its API error.
 impl From<GetPlaylistTrackError> for ApiError {
     fn from(err: GetPlaylistTrackError) -> Self {
         match err {
@@ -2446,7 +2044,6 @@ impl From<GetPlaylistTrackError> for ApiError {
     }
 }
 
-/// Map an update-playlist error to its API error.
 impl From<UpdatePlaylistError> for ApiError {
     fn from(err: UpdatePlaylistError) -> Self {
         match err {
@@ -2464,7 +2061,6 @@ impl From<UpdatePlaylistError> for ApiError {
     }
 }
 
-/// Map a delete-playlist error to its API error.
 impl From<DeletePlaylistError> for ApiError {
     fn from(err: DeletePlaylistError) -> Self {
         match err {
@@ -2476,7 +2072,6 @@ impl From<DeletePlaylistError> for ApiError {
     }
 }
 
-/// Map a remove-playlist-track error to its API error.
 impl From<RemovePlaylistTrackError> for ApiError {
     fn from(err: RemovePlaylistTrackError) -> Self {
         match err {
@@ -2490,7 +2085,6 @@ impl From<RemovePlaylistTrackError> for ApiError {
     }
 }
 
-/// Map a reorder-playlist-tracks error to its API error.
 impl From<ReorderPlaylistTracksError> for ApiError {
     fn from(err: ReorderPlaylistTracksError) -> Self {
         match err {
@@ -2503,7 +2097,6 @@ impl From<ReorderPlaylistTracksError> for ApiError {
     }
 }
 
-/// Map a list-albums error to its API error.
 impl From<ListAlbumsError> for ApiError {
     fn from(err: ListAlbumsError) -> Self {
         match err {
@@ -2513,7 +2106,6 @@ impl From<ListAlbumsError> for ApiError {
     }
 }
 
-/// Map a fetch-album error to its API error.
 impl From<GetAlbumError> for ApiError {
     fn from(err: GetAlbumError) -> Self {
         match err {
@@ -2524,7 +2116,6 @@ impl From<GetAlbumError> for ApiError {
     }
 }
 
-/// Map a create-album error to its API error.
 impl From<CreateMusicAlbumError> for ApiError {
     fn from(err: CreateMusicAlbumError) -> Self {
         match err {
@@ -2540,7 +2131,6 @@ impl From<CreateMusicAlbumError> for ApiError {
     }
 }
 
-/// Map an update-album error to its API error.
 impl From<UpdateMusicAlbumError> for ApiError {
     fn from(err: UpdateMusicAlbumError) -> Self {
         match err {
@@ -2557,7 +2147,6 @@ impl From<UpdateMusicAlbumError> for ApiError {
     }
 }
 
-/// Map a put-medium error to its API error.
 impl From<PutAlbumMediumError> for ApiError {
     fn from(err: PutAlbumMediumError) -> Self {
         match err {
@@ -2573,7 +2162,6 @@ impl From<PutAlbumMediumError> for ApiError {
     }
 }
 
-/// Map a put-track error to its API error.
 impl From<PutAlbumTrackError> for ApiError {
     fn from(err: PutAlbumTrackError) -> Self {
         match err {
@@ -2591,7 +2179,6 @@ impl From<PutAlbumTrackError> for ApiError {
     }
 }
 
-/// Map a patch-track error to its API error.
 impl From<PatchAlbumTrackError> for ApiError {
     fn from(err: PatchAlbumTrackError) -> Self {
         match err {
@@ -2611,7 +2198,6 @@ impl From<PatchAlbumTrackError> for ApiError {
     }
 }
 
-/// Map an apply-album error to its API error.
 impl From<ApplyMusicAlbumError> for ApiError {
     fn from(err: ApplyMusicAlbumError) -> Self {
         match err {
@@ -2632,7 +2218,6 @@ impl From<ApplyMusicAlbumError> for ApiError {
     }
 }
 
-/// Map an applied-film error to its API error.
 impl From<ApplyMovieError> for ApiError {
     fn from(err: ApplyMovieError) -> Self {
         match err {
@@ -2650,7 +2235,6 @@ impl From<ApplyMovieError> for ApiError {
     }
 }
 
-/// Map an applied-show error to its API error.
 impl From<ApplySeriesError> for ApiError {
     fn from(err: ApplySeriesError) -> Self {
         match err {
@@ -2668,7 +2252,6 @@ impl From<ApplySeriesError> for ApiError {
     }
 }
 
-/// Map an applied-episode error to its API error.
 impl From<ApplySeriesEpisodeError> for ApiError {
     fn from(err: ApplySeriesEpisodeError) -> Self {
         match err {
@@ -2690,7 +2273,6 @@ impl From<ApplySeriesEpisodeError> for ApiError {
     }
 }
 
-/// Map a create-music-group error to its API error.
 impl From<CreateMusicGroupError> for ApiError {
     fn from(err: CreateMusicGroupError) -> Self {
         match err {
@@ -2707,7 +2289,6 @@ impl From<CreateMusicGroupError> for ApiError {
     }
 }
 
-/// Map a fetch-music-group error to its API error.
 impl From<GetMusicGroupError> for ApiError {
     fn from(err: GetMusicGroupError) -> Self {
         match err {
@@ -2718,7 +2299,6 @@ impl From<GetMusicGroupError> for ApiError {
     }
 }
 
-/// Map a list-music-groups error to its API error.
 impl From<ListMusicGroupsError> for ApiError {
     fn from(err: ListMusicGroupsError) -> Self {
         match err {
@@ -2728,7 +2308,6 @@ impl From<ListMusicGroupsError> for ApiError {
     }
 }
 
-/// Map an update-music-group error to its API error.
 impl From<UpdateMusicGroupError> for ApiError {
     fn from(err: UpdateMusicGroupError) -> Self {
         match err {
@@ -2746,7 +2325,6 @@ impl From<UpdateMusicGroupError> for ApiError {
     }
 }
 
-/// Map a fetch-album-medium error to its API error.
 impl From<GetAlbumMediumError> for ApiError {
     fn from(err: GetAlbumMediumError) -> Self {
         match err {
@@ -2759,7 +2337,6 @@ impl From<GetAlbumMediumError> for ApiError {
     }
 }
 
-/// Map a list-album-tracks error to its API error.
 impl From<ListAlbumTracksError> for ApiError {
     fn from(err: ListAlbumTracksError) -> Self {
         match err {
@@ -2772,7 +2349,6 @@ impl From<ListAlbumTracksError> for ApiError {
     }
 }
 
-/// Map a fetch-album-track error to its API error.
 impl From<GetAlbumTrackError> for ApiError {
     fn from(err: GetAlbumTrackError) -> Self {
         match err {
@@ -2785,14 +2361,11 @@ impl From<GetAlbumTrackError> for ApiError {
     }
 }
 
-/// Map a music identification error to its API error.
 impl From<IdentifyMusicError> for ApiError {
     fn from(err: IdentifyMusicError) -> Self {
         match err {
             IdentifyMusicError::NoSuchCaller => Self::Unauthorized(err.to_string()),
             IdentifyMusicError::NotPermitted => Self::NotFound(err.to_string()),
-            // The handler reports an unconfigured provider as an unavailable
-            // document before the conversion, so reaching this arm is a fault.
             IdentifyMusicError::Unavailable | IdentifyMusicError::Unknown(_) => {
                 Self::InternalServerError
             }
@@ -2800,15 +2373,12 @@ impl From<IdentifyMusicError> for ApiError {
     }
 }
 
-/// Map a music metadata resolution error to its API error.
 impl From<ResolveMusicMetadataError> for ApiError {
     fn from(err: ResolveMusicMetadataError) -> Self {
         match err {
             ResolveMusicMetadataError::NoSuchCaller => Self::Unauthorized(err.to_string()),
             ResolveMusicMetadataError::NotPermitted
             | ResolveMusicMetadataError::UnknownProvider => Self::NotFound(err.to_string()),
-            // The handler reports an unconfigured provider as an unavailable
-            // document before the conversion, so reaching this arm is a fault.
             ResolveMusicMetadataError::Unavailable | ResolveMusicMetadataError::Unknown(_) => {
                 Self::InternalServerError
             }
@@ -2816,14 +2386,11 @@ impl From<ResolveMusicMetadataError> for ApiError {
     }
 }
 
-/// Map a video identification error to its API error.
 impl From<IdentifyVideoError> for ApiError {
     fn from(err: IdentifyVideoError) -> Self {
         match err {
             IdentifyVideoError::NoSuchCaller => Self::Unauthorized(err.to_string()),
             IdentifyVideoError::NotPermitted => Self::NotFound(err.to_string()),
-            // The handler reports an unconfigured provider as an unavailable
-            // document before the conversion, so reaching this arm is a fault.
             IdentifyVideoError::Unavailable | IdentifyVideoError::Unknown(_) => {
                 Self::InternalServerError
             }
@@ -2831,7 +2398,6 @@ impl From<IdentifyVideoError> for ApiError {
     }
 }
 
-/// Map a video metadata resolution error to its API error.
 impl From<ResolveVideoMetadataError> for ApiError {
     fn from(err: ResolveVideoMetadataError) -> Self {
         match err {
@@ -2841,8 +2407,6 @@ impl From<ResolveVideoMetadataError> for ApiError {
             | ResolveVideoMetadataError::PositionMismatch => {
                 Self::UnprocessableEntity(err.to_string())
             }
-            // The handler reports an unconfigured provider as an unavailable
-            // document before the conversion, so reaching this arm is a fault.
             ResolveVideoMetadataError::Unavailable | ResolveVideoMetadataError::Unknown(_) => {
                 Self::InternalServerError
             }
@@ -2850,7 +2414,6 @@ impl From<ResolveVideoMetadataError> for ApiError {
     }
 }
 
-/// Map a list-films error to its API error.
 impl From<ListMoviesError> for ApiError {
     fn from(err: ListMoviesError) -> Self {
         match err {
@@ -2860,7 +2423,6 @@ impl From<ListMoviesError> for ApiError {
     }
 }
 
-/// Map a fetch-film error to its API error.
 impl From<GetMovieError> for ApiError {
     fn from(err: GetMovieError) -> Self {
         match err {
@@ -2871,7 +2433,6 @@ impl From<GetMovieError> for ApiError {
     }
 }
 
-/// Map a list-shows error to its API error.
 impl From<ListSeriesError> for ApiError {
     fn from(err: ListSeriesError) -> Self {
         match err {
@@ -2881,7 +2442,6 @@ impl From<ListSeriesError> for ApiError {
     }
 }
 
-/// Map a fetch-show error to its API error.
 impl From<GetSeriesError> for ApiError {
     fn from(err: GetSeriesError) -> Self {
         match err {
@@ -2892,7 +2452,6 @@ impl From<GetSeriesError> for ApiError {
     }
 }
 
-/// Map a fetch-season error to its API error.
 impl From<GetSeriesSeasonError> for ApiError {
     fn from(err: GetSeriesSeasonError) -> Self {
         match err {
@@ -2905,7 +2464,6 @@ impl From<GetSeriesSeasonError> for ApiError {
     }
 }
 
-/// Map a list-episodes error to its API error.
 impl From<ListSeriesEpisodesError> for ApiError {
     fn from(err: ListSeriesEpisodesError) -> Self {
         match err {
@@ -2918,7 +2476,6 @@ impl From<ListSeriesEpisodesError> for ApiError {
     }
 }
 
-/// Map a fetch-episode error to its API error.
 impl From<GetSeriesEpisodeError> for ApiError {
     fn from(err: GetSeriesEpisodeError) -> Self {
         match err {
@@ -2931,7 +2488,6 @@ impl From<GetSeriesEpisodeError> for ApiError {
     }
 }
 
-/// Map a create-film error to its API error.
 impl From<CreateMovieError> for ApiError {
     fn from(err: CreateMovieError) -> Self {
         match err {
@@ -2948,7 +2504,6 @@ impl From<CreateMovieError> for ApiError {
     }
 }
 
-/// Map an update-film error to its API error.
 impl From<UpdateMovieError> for ApiError {
     fn from(err: UpdateMovieError) -> Self {
         match err {
@@ -2965,7 +2520,6 @@ impl From<UpdateMovieError> for ApiError {
     }
 }
 
-/// Map a create-show error to its API error.
 impl From<CreateSeriesError> for ApiError {
     fn from(err: CreateSeriesError) -> Self {
         match err {
@@ -2981,7 +2535,6 @@ impl From<CreateSeriesError> for ApiError {
     }
 }
 
-/// Map an update-show error to its API error.
 impl From<UpdateSeriesError> for ApiError {
     fn from(err: UpdateSeriesError) -> Self {
         match err {
@@ -2998,7 +2551,6 @@ impl From<UpdateSeriesError> for ApiError {
     }
 }
 
-/// Map a write-season error to its API error.
 impl From<PutSeriesSeasonError> for ApiError {
     fn from(err: PutSeriesSeasonError) -> Self {
         match err {
@@ -3011,7 +2563,6 @@ impl From<PutSeriesSeasonError> for ApiError {
     }
 }
 
-/// Map an update-season error to its API error.
 impl From<UpdateSeriesSeasonError> for ApiError {
     fn from(err: UpdateSeriesSeasonError) -> Self {
         match err {
@@ -3026,7 +2577,6 @@ impl From<UpdateSeriesSeasonError> for ApiError {
     }
 }
 
-/// Map a write-episode error to its API error.
 impl From<PutSeriesEpisodeError> for ApiError {
     fn from(err: PutSeriesEpisodeError) -> Self {
         match err {
@@ -3044,7 +2594,6 @@ impl From<PutSeriesEpisodeError> for ApiError {
     }
 }
 
-/// Map an update-episode error to its API error.
 impl From<UpdateSeriesEpisodeError> for ApiError {
     fn from(err: UpdateSeriesEpisodeError) -> Self {
         match err {
@@ -3061,18 +2610,13 @@ impl From<UpdateSeriesEpisodeError> for ApiError {
     }
 }
 
-/// Canonical URI reference of the gallery item identified by `item_id`.
 #[must_use]
 fn gallery_item_self_href(gallery_id: NumericID, item_id: NumericID) -> String {
     format!("/api/v1/library/gallery/{gallery_id}/item/{item_id}")
 }
 
-/// Parse a gallery identifier from a path segment.
 pub(crate) fn parse_gallery_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
-        // (`OBS-003`); only the classification and its declared fields do
-        // (`OBS-006`).
         warn!(
             target: "security",
             event = "input_validation_failed",
@@ -3084,12 +2628,8 @@ pub(crate) fn parse_gallery_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Parse an item identifier from a path segment.
 pub(crate) fn parse_item_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
-        // (`OBS-003`); only the classification and its declared fields do
-        // (`OBS-006`).
         warn!(
             target: "security",
             event = "input_validation_failed",
@@ -3101,9 +2641,6 @@ pub(crate) fn parse_item_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Build the href of the playlist collection view at `limit`/`offset`,
-/// preserving the active filters so a filtered page keeps its navigation
-/// (`REQ-API-005`).
 fn playlist_page_href(query: &ListPlaylistsQuery, limit: usize, offset: usize) -> String {
     let mut href = String::from("/api/v1/library/music/playlist?");
     if let Some(name) = query.name.as_deref() {
@@ -3145,15 +2682,10 @@ fn playlist_page_href(query: &ListPlaylistsQuery, limit: usize, offset: usize) -
     href
 }
 
-/// Build the href of the music album collection view at `limit`/`offset`,
-/// preserving the active filter so a filtered page keeps its navigation
-/// (`REQ-API-005`).
 fn album_page_href(query: &ListAlbumsQuery, limit: usize, offset: usize) -> String {
     let mut href = String::from("/api/v1/library/music/album?");
     if let Some(name) = query.name.as_deref() {
         href.push_str("name=");
-        // Percent-encode the filter value with the unreserved character set, so
-        // it cannot break out of the query string.
         for byte in name.bytes() {
             match byte {
                 b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
@@ -3181,9 +2713,6 @@ fn album_page_href(query: &ListAlbumsQuery, limit: usize, offset: usize) -> Stri
     href
 }
 
-/// Build the href of the music group collection view at `limit`/`offset`,
-/// preserving the active filter so a filtered page keeps its navigation
-/// (`REQ-API-005`).
 fn group_page_href(query: &ListMusicGroupsQuery, limit: usize, offset: usize) -> String {
     let mut href = String::from("/api/v1/library/music/group?");
     push_name_filter(&mut href, query.name.as_deref());
@@ -3194,8 +2723,6 @@ fn group_page_href(query: &ListMusicGroupsQuery, limit: usize, offset: usize) ->
     href
 }
 
-/// Build the href of the film collection view at `limit`/`offset`, preserving
-/// the active filter so a filtered page keeps its navigation (`REQ-API-005`).
 fn movie_page_href(query: &ListMoviesQuery, limit: usize, offset: usize) -> String {
     let mut href = String::from("/api/v1/library/movie?");
     push_name_filter(&mut href, query.name.as_deref());
@@ -3206,8 +2733,6 @@ fn movie_page_href(query: &ListMoviesQuery, limit: usize, offset: usize) -> Stri
     href
 }
 
-/// Build the href of the show collection view at `limit`/`offset`, preserving
-/// the active filter so a filtered page keeps its navigation (`REQ-API-005`).
 fn series_page_href(query: &ListSeriesQuery, limit: usize, offset: usize) -> String {
     let mut href = String::from("/api/v1/library/series?");
     push_name_filter(&mut href, query.name.as_deref());
@@ -3218,10 +2743,6 @@ fn series_page_href(query: &ListSeriesQuery, limit: usize, offset: usize) -> Str
     href
 }
 
-/// Append the percent-encoded `name` filter to `href`, when one is active.
-///
-/// The unreserved character set keeps the value inside the query string, so it
-/// cannot break out of it.
 fn push_name_filter(href: &mut String, name: Option<&str>) {
     let Some(filter) = name else {
         return;
@@ -3248,12 +2769,8 @@ fn push_name_filter(href: &mut String, name: Option<&str>) {
     href.push('&');
 }
 
-/// Parse a music album identifier from a path segment.
 pub(crate) fn parse_album_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
-        // (`OBS-003`); only the classification and its declared fields do
-        // (`OBS-006`).
         warn!(
             target: "security",
             event = "input_validation_failed",
@@ -3265,12 +2782,8 @@ pub(crate) fn parse_album_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Parse a music group identifier from a path segment.
 pub(crate) fn parse_group_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
-        // (`OBS-003`); only the classification and its declared fields do
-        // (`OBS-006`).
         warn!(
             target: "security",
             event = "input_validation_failed",
@@ -3282,10 +2795,6 @@ pub(crate) fn parse_group_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Parse a `u32` season index from a path segment.
-///
-/// A non-numeric segment is malformed (`400`); a numeric value outside the
-/// 32-bit range violates the declared maximum and is `422` (`REQ-API-024`).
 pub(crate) fn parse_season_index(value: &str) -> Result<u32, ApiError> {
     let parsed = value.parse::<u64>().map_err(|_| {
         warn!(
@@ -3309,10 +2818,6 @@ pub(crate) fn parse_season_index(value: &str) -> Result<u32, ApiError> {
     })
 }
 
-/// Parse a `u32` episode index from a path segment.
-///
-/// A non-numeric segment is malformed (`400`); a numeric value outside the
-/// 32-bit range violates the declared maximum and is `422` (`REQ-API-024`).
 pub(crate) fn parse_episode_index(value: &str) -> Result<u32, ApiError> {
     let parsed = value.parse::<u64>().map_err(|_| {
         warn!(
@@ -3336,7 +2841,6 @@ pub(crate) fn parse_episode_index(value: &str) -> Result<u32, ApiError> {
     })
 }
 
-/// Parse a show identifier from a path segment.
 pub(crate) fn parse_series_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
         warn!(
@@ -3350,14 +2854,6 @@ pub(crate) fn parse_series_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Parse a `u8` music index from a path segment.
-///
-/// A non-numeric segment is malformed (`400`); a numeric value outside the
-/// 8-bit range violates the declared maximum and is `422` (`REQ-API-024`).
-///
-/// `field` is the declared security-event field and `message` the stable,
-/// handler-owned rejection message; the malformed value and the parser detail
-/// never reach the log (`OBS-003`, `OBS-006`).
 pub(crate) fn parse_index(
     value: &str,
     field: &'static str,
@@ -3385,10 +2881,6 @@ pub(crate) fn parse_index(
     })
 }
 
-/// Parse a `u8` music index from a path segment.
-///
-/// Write routes share the read policy: a value outside the 8-bit range violates
-/// the declared maximum and is `422`, while a non-numeric segment is `400`.
 pub(crate) fn parse_write_index(
     value: &str,
     field: &'static str,
@@ -3397,11 +2889,6 @@ pub(crate) fn parse_write_index(
     parse_index(value, field, message)
 }
 
-/// Deserialize a field that distinguishes an absent value from `null`.
-///
-/// The field's `default` covers absence; this maps a body value to `Set` and an
-/// explicit `null` to `Clear`, so a `Clear` reaches the use case only when the
-/// client sent `null`.
 pub(crate) fn deserialize_field_update<'de, D, T>(
     deserializer: D,
 ) -> Result<FieldUpdate<T>, D::Error>
@@ -3413,12 +2900,8 @@ where
         .map(|value| value.map_or(FieldUpdate::Clear, FieldUpdate::Set))
 }
 
-/// Parse a playlist identifier from a path segment.
 pub(crate) fn parse_playlist_id(value: &str) -> Result<NumericID, ApiError> {
     value.parse::<NumericID>().map_err(|_| {
-        // The malformed value and the parser detail never reach the log
-        // (`OBS-003`); only the classification and its declared fields do
-        // (`OBS-006`).
         warn!(
             target: "security",
             event = "input_validation_failed",
@@ -3430,10 +2913,6 @@ pub(crate) fn parse_playlist_id(value: &str) -> Result<NumericID, ApiError> {
     })
 }
 
-/// Parse a zero-based playlist track index from a path segment.
-///
-/// A non-numeric segment is malformed (`400`); a numeric value outside the
-/// 32-bit range violates the declared maximum and is `422` (`REQ-API-024`).
 pub(crate) fn parse_playlist_track_index(value: &str) -> Result<u32, ApiError> {
     let parsed = value.parse::<u64>().map_err(|_| {
         warn!(
@@ -3457,11 +2936,6 @@ pub(crate) fn parse_playlist_track_index(value: &str) -> Result<u32, ApiError> {
     })
 }
 
-/// Percent-encode `value` for one URI path segment (`REQ-API-021`).
-///
-/// A provider reference is client-supplied and may carry a character a path
-/// segment does not allow; encoding it keeps the `self` link a valid relative
-/// URI reference without changing the reference the use case resolves.
 pub(crate) fn encode_path_segment(value: &str) -> String {
     use std::fmt::Write as _;
     let mut encoded = String::with_capacity(value.len());
@@ -3495,11 +2969,6 @@ pub(crate) fn encode_path_segment(value: &str) -> String {
     encoded
 }
 
-/// Parse a wire date, requiring the exact `YYYY-MM-DD` form (`REQ-API-017`).
-///
-/// `chrono` accepts a non-padded month or day, so the shape is checked first:
-/// the published `format: date` and the ten-character bound promise the padded
-/// form, and a value outside it is the same `422` as an unparseable one.
 pub(crate) fn parse_wire_date(value: &str) -> Result<NaiveDate, ()> {
     if value.len() != 10 {
         return Err(());
@@ -3518,20 +2987,14 @@ pub(crate) fn parse_wire_date(value: &str) -> Result<NaiveDate, ()> {
     NaiveDate::parse_from_str(value, DATE_FORMAT).map_err(|_error| ())
 }
 
-/// Render `value` with the representation's date format.
 fn format_date(value: NaiveDate) -> String {
     value.format(DATE_FORMAT).to_string()
 }
 
-/// Render `value` with the representation's timestamp format.
 fn format_timestamp(value: NaiveDateTime) -> String {
     value.format(TIMESTAMP_FORMAT).to_string()
 }
 
-/// Register the routes of the Library bounded context.
-///
-/// The handlers carry their own paths, so this only groups them; protection is
-/// applied by [`library_routes`].
 pub(crate) fn library_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(
@@ -3631,9 +3094,6 @@ pub(crate) fn library_router() -> OpenApiRouter<AppState> {
         ))
 }
 
-/// Routes of the Library bounded context.
-///
-/// Every route requires an authenticated caller.
 pub(crate) fn library_routes(state: &AppState) -> OpenApiRouter<()> {
     library_router()
         .route_layer(middleware::from_fn_with_state(

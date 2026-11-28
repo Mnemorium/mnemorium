@@ -1,3 +1,5 @@
+//! The `list_playlists` handler: list music playlists.
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -14,35 +16,20 @@ use crate::infrastructure::inbound::rest::handler::{DEFAULT_LIMIT, MAX_LIMIT};
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Filters and pagination restricting the returned playlists.
-///
-/// Every filter is optional; an all-`None` query returns the first page of the
-/// playlists the caller may see.
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 #[non_exhaustive]
 pub(crate) struct ListPlaylistsQuery {
-    /// Only return playlists whose public flag matches this value.
     pub is_public: Option<bool>,
-    /// Maximum number of playlists to return, between 1 and 100.
     #[param(default = 20, minimum = 1, maximum = 100)]
     pub limit: Option<usize>,
-    /// Only return playlists whose name matches this value.
     pub name: Option<String>,
-    /// Number of matching playlists to skip before returning the page.
     #[param(default = 0, maximum = 18_446_744_073_709_551_615usize)]
     pub offset: Option<usize>,
-    /// Only return playlists owned by this user.
     pub owner_id: Option<NumericID>,
 }
 
-/// List the playlists the caller may see.
-///
-/// Any authenticated caller may list playlists: public playlists are visible to
-/// all, private playlists only to their owner and the Root Admin. The collection
-/// is paginated and filterable, and returned as a HAL collection with
-/// navigation and search links.
 #[utoipa::path(
     get,
     operation_id = "list_playlists",
@@ -84,6 +71,7 @@ pub(crate) struct ListPlaylistsQuery {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Any authenticated caller may list playlists: public playlists are visible to\nall, private playlists only to their owner and the Root Admin. The collection\nis paginated and filterable, and returned as a HAL collection with\nnavigation and search links.",
     summary = "List music playlists"
 )]
 pub(crate) async fn get_playlist_list(

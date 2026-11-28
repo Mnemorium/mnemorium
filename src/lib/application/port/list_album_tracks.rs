@@ -1,40 +1,34 @@
+//! The `ListAlbumTracks` use-case port.
+
 use std::future::Future;
 use std::pin::Pin;
 
 use crate::domain::NumericID;
 
-/// Command to list the tracks of one medium of one music album.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct ListAlbumTracksCommand {
-    /// Identifier of the album whose medium's tracks are listed.
     album_id: NumericID,
-    /// Identifier of the authenticated caller.
     caller_id: NumericID,
-    /// Album-scoped index of the medium whose tracks are listed.
     medium_index: u8,
 }
 
 impl ListAlbumTracksCommand {
-    /// Return the identifier of the album whose medium's tracks are listed.
     #[must_use]
     pub(crate) fn album_id(&self) -> NumericID {
         self.album_id
     }
 
-    /// Return the identifier of the authenticated caller.
     #[must_use]
     pub(crate) fn caller_id(&self) -> NumericID {
         self.caller_id
     }
 
-    /// Return the album-scoped index of the medium whose tracks are listed.
     #[must_use]
     pub(crate) fn medium_index(&self) -> u8 {
         self.medium_index
     }
 
-    /// Create a new list-album-tracks command.
     #[must_use]
     pub(crate) fn new(caller_id: NumericID, album_id: NumericID, medium_index: u8) -> Self {
         Self {
@@ -45,59 +39,44 @@ impl ListAlbumTracksCommand {
     }
 }
 
-/// One track of an album medium, with the metadata of its backing file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct ListAlbumTracksItem {
-    /// Identifier of the album the track belongs to.
     album_id: NumericID,
-    /// Identifier of the image holding the album's cover, when one resolves.
-    /// Identifier of the backing file.
     file_id: NumericID,
-    /// ISRC code of the recording, when set.
     isrc_code: Option<String>,
-    /// Album-scoped index of the medium the track is placed in.
     medium_index: u8,
-    /// Name of the recording, when it has one.
     name: Option<String>,
-    /// Identifier of the shared recording the track places.
     recording_id: NumericID,
-    /// Position of the track within its medium.
     track_index: u8,
 }
 
 impl ListAlbumTracksItem {
-    /// Return the identifier of the album the track belongs to.
     #[must_use]
     pub(crate) fn album_id(&self) -> NumericID {
         self.album_id
     }
 
-    /// Return the identifier of the backing file.
     #[must_use]
     pub(crate) fn file_id(&self) -> NumericID {
         self.file_id
     }
 
-    /// Return the ISRC code of the recording, if any.
     #[must_use]
     pub(crate) fn isrc_code(&self) -> Option<&str> {
         self.isrc_code.as_deref()
     }
 
-    /// Return the album-scoped index of the medium the track is placed in.
     #[must_use]
     pub(crate) fn medium_index(&self) -> u8 {
         self.medium_index
     }
 
-    /// Return the name of the recording, if it has one.
     #[must_use]
     pub(crate) fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
-    /// Create a new listed album track.
     #[must_use]
     pub(crate) fn new(
         album_id: NumericID,
@@ -119,63 +98,50 @@ impl ListAlbumTracksItem {
         }
     }
 
-    /// Return the identifier of the shared recording the track places.
     #[must_use]
     pub(crate) fn recording_id(&self) -> NumericID {
         self.recording_id
     }
 
-    /// Return the position of the track within its medium.
     #[must_use]
     pub(crate) fn track_index(&self) -> u8 {
         self.track_index
     }
 }
 
-/// Response of a successful album-track listing: one medium's tracks in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub(crate) struct ListAlbumTracksResponse {
-    /// The tracks of the medium, ordered by track index.
     tracks: Vec<ListAlbumTracksItem>,
 }
 
 impl ListAlbumTracksResponse {
-    /// Create a new list-album-tracks response.
     #[must_use]
     pub(crate) fn new(tracks: Vec<ListAlbumTracksItem>) -> Self {
         Self { tracks }
     }
 
-    /// Return the tracks of the medium.
     #[must_use]
     pub(crate) fn tracks(&self) -> &[ListAlbumTracksItem] {
         &self.tracks
     }
 }
 
-/// Error returned when listing the tracks of an album medium.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum ListAlbumTracksError {
-    /// No album matches the requested identifier.
     #[error("a music album with this identifier does not exist")]
     NoSuchAlbum,
-    /// The authenticated caller does not exist anymore.
     #[error("the authenticated user does not exist")]
     NoSuchCaller,
-    /// No medium of the album matches the requested index.
     #[error("a music medium with this index does not exist in this album")]
     NoSuchMedium,
-    /// An unexpected or unmapped error occurred.
     #[error("an unknown error occurred: {0}")]
     Unknown(#[source] anyhow::Error),
 }
 
-/// Use case for listing the tracks of one medium of one music album.
 #[cfg_attr(test, mockall::automock)]
 pub(crate) trait ListAlbumTracksUseCase: Send + Sync {
-    /// List the tracks of the requested medium.
     fn execute<'future>(
         &'future self,
         command: ListAlbumTracksCommand,

@@ -1,3 +1,5 @@
+//! The `WriteUploadChunk` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -20,20 +22,14 @@ use crate::domain::port::{
     UploadRepository as _, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
-/// Use case implementation for writing one chunk of an upload session.
 pub(crate) struct WriteUploadChunk<F, S, H> {
-    /// Lifetime of an upload session, in seconds.
     expiry_seconds: u64,
-    /// Storage adapter writing the chunk bytes.
     file_storage: Arc<S>,
-    /// Content hasher computing the chunk digest.
     hasher: H,
-    /// Factory opening the unit of work wrapping the chunk write.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory, S: FileStorage, H: ContentHasher> WriteUploadChunk<F, S, H> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(
         unit_of_work_factory: Arc<F>,
@@ -107,7 +103,7 @@ where
                     .next()
                     .ok_or(AttemptError::Business(WriteUploadChunkError::NoSuchUpload))?;
 
-                // Owner-only: a caller who is not the upload's owner must not see
+                // important: Owner-only: a caller who is not the upload's owner must not see
                 // it. The denial is a security decision the use case owns, so it
                 // logs the catalogued `authz_failed` event (`OBS-002`,
                 // `OBS-006`); the caller still receives the not-found result.
@@ -134,7 +130,7 @@ where
                         .await
                         .is_err()
                     {
-                        // The file-storage adapter owns the failure log (`OBS-002`).
+                        // important: The file-storage adapter owns the failure log, so a failed cleanup is swallowed; the reaper removes the orphan later.
                     }
                     if unit_of_work
                         .uploads()
@@ -145,7 +141,7 @@ where
                         .await
                         .is_err()
                     {
-                        // The repository adapter owns the failure log (`OBS-002`).
+                        // important: The repository adapter owns the failure log, so a failed cleanup is swallowed.
                     }
                     unit_of_work
                         .resources()
@@ -163,7 +159,7 @@ where
                     ));
                 }
 
-                // A completion that is verifying the staged content holds the
+                // important: A completion that is verifying the staged content holds the
                 // seal: a chunk written now would change the bytes after the
                 // whole-file hash.
                 if upload.is_verifying() {
@@ -213,8 +209,6 @@ where
                 if chunk_len != expected_len {
                     return Err(AttemptError::Business(WriteUploadChunkError::InvalidChunk));
                 }
-                // The last chunk may be shorter than `chunk_size`; every other chunk
-                // must be exactly `chunk_size`.
                 if chunk_number < total_chunks.saturating_sub(1)
                     && chunk_size != command.chunk().len()
                 {
@@ -222,8 +216,6 @@ where
                 }
 
                 let declared = command.content_digest();
-                // Recompute the digest of the received bytes and compare: a chunk whose
-                // digest does not match its `Content-Digest` header is rejected.
                 let mut session = hasher.hasher();
                 session.update(command.chunk());
                 let computed = session.finalize().map_err(|error| {
@@ -241,7 +233,7 @@ where
                     .ok_or(AttemptError::Business(
                         WriteUploadChunkError::InvalidChunkNumber,
                     ))?;
-                // The chunk size is the one persisted when the session began, never the
+                // important: The chunk size is the one persisted when the session began, never the
                 // current configuration: the range must match the session's geometry.
                 if command.start() != offset {
                     return Err(AttemptError::Business(
@@ -253,7 +245,7 @@ where
                     .add_chunk(&staged_path(upload.id()), offset, command.chunk().to_vec())
                     .await
                 {
-                    // The staged file vanished between reading the upload row and
+                    // important: The staged file vanished between reading the upload row and
                     // writing the chunk: report the upload as absent so the caller gets
                     // the same response as the repository's missing-entity outcome.
                     Ok(false) => {
@@ -272,8 +264,6 @@ where
                 })?;
                 let saved = match unit_of_work.uploads().save(upload).await {
                     Ok(saved) => saved,
-                    // The insert trigger rejects a chunk on a session another
-                    // completion finished or sealed first.
                     Err(RepositoryError::Conflict) => {
                         return Err(AttemptError::Business(
                             WriteUploadChunkError::AlreadyFinished,
@@ -336,7 +326,6 @@ where
                     Err(WriteUploadChunkError::Expired)
                 }
                 Err(AttemptError::Business(error)) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     let reason = match error {
                         WriteUploadChunkError::AlreadyFinished => Some("already_finished"),
@@ -367,12 +356,8 @@ where
     }
 }
 
-/// Outcome of the attempt at writing a chunk.
 enum AttemptError {
-    /// A business error the caller must see.
     Business(WriteUploadChunkError),
-    /// The upload expired: its row and staged file have been deleted, so the
-    /// unit of work must be committed before returning `Expired`.
     Expired,
 }
 
@@ -394,9 +379,7 @@ mod tests {
     use std::sync::atomic::Ordering;
     use std::sync::{Mutex, PoisonError};
 
-    /// SHA-256 of `b"1234"`.
     const CHUNK_DIGEST: &str = "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4";
-    /// SHA-256 of `b"5678"`.
     const CHUNK_DIGEST_5678: &str =
         "f8638b979b2f4f793ddb6dbd197e0ee25a7a6ea32b0ae22f5e3c5d119d839e75";
     const WRONG_CHUNK_DIGEST: &str =
@@ -554,8 +537,6 @@ mod tests {
                 Box::pin(async move { Ok(next) })
             });
         })(&mut uploads, vec![vec![upload(5, 3, 8, &[], false)?]]);
-        // The upload row vanished between the read and the write, so the
-        // repository reports a missing target.
         uploads
             .expect_save()
             .times(1)
@@ -813,7 +794,6 @@ mod tests {
     -> Result<(), Box<dyn Error>> {
         let hasher = MockContentHasher::new();
         // Arrange: a completion holds the verification seal, so the session is
-        // not writable even though it is not finished.
         let mut bitmap = ChunkBitmap::try_new(1)?;
         bitmap.mark_received(0)?;
         let sealed = Upload::try_new(
@@ -939,7 +919,6 @@ mod tests {
             hasher,
             TTL_SECONDS,
         );
-        // Chunk `0` is persisted with a size of 4, so its start must be 0.
         let command =
             WriteUploadChunkCommand::new(5, 0, 4, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
@@ -1166,7 +1145,8 @@ mod tests {
                 .returning(|| Ok(hash(CHUNK_DIGEST)));
             Box::new(session)
         });
-        // Arrange: the finished-guard trigger rejects the chunk insert because a
+        // Arrange
+        // important: the finished-guard trigger rejects the chunk insert because a
         // concurrent completion won the race.
         let mut uploads = MockUploadRepository::new();
         (move |uploads: &mut MockUploadRepository, upload: Upload| {

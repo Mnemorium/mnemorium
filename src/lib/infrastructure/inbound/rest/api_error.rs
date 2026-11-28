@@ -1,3 +1,5 @@
+//! The API error type and its HTTP response mapping.
+
 use axum::Json;
 use axum::extract::path::ErrorKind;
 use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection};
@@ -7,64 +9,39 @@ use tracing::{error, warn};
 
 use crate::infrastructure::inbound::rest::{HAL_CONTENT_TYPE, SelfLinks};
 
-/// Standard error payload returned by every failed request.
-///
-/// The envelope is uniform across every error the server emits, including
-/// routing fallbacks and extractor rejections. The `error_response` helper
-/// builds it, and the root `hal_errors` middleware applies it to every
-/// `4xx`/`5xx` response.
 #[derive(Debug, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[schema(
+    description = "Standard error payload returned by every failed request.\n\nThe envelope is uniform across every error the server emits, including\nrouting fallbacks and extractor rejections. The `error_response` helper\nbuilds it, and the root `hal_errors` middleware applies it to every\n`4xx`/`5xx` response."
+)]
 #[non_exhaustive]
 pub(crate) struct ErrorBody {
-    /// Human-readable description of the error.
     #[schema(example = "An error message")]
     pub error: String,
-    /// Link to the request that produced the error.
     #[serde(rename = "_links")]
     pub links: SelfLinks,
 }
 
-/// Internal carrier for an [`ApiError`] message.
-///
-/// `ApiError` cannot build the HAL error envelope itself: [`IntoResponse`] has
-/// no access to the request, so it cannot fill `_links.self` (`REQ-API-008`).
-/// It attaches only its message, and the root `hal_errors` middleware builds
-/// the one [`ErrorBody`] envelope from that message (`REQ-API-008`).
 #[derive(Clone, Debug)]
 pub(crate) struct ApiErrorMessage(pub String);
 
-/// HTTP error mapped to a status code and the standard error body.
 #[derive(Debug)]
 #[non_exhaustive]
 pub(crate) enum ApiError {
-    /// The request is invalid (`400`).
     BadRequest(String),
-    /// The request conflicts with the current state of the resource (`409`).
     Conflict(String),
-    /// The caller is not allowed to perform the request (`403`).
     Forbidden(String),
-    /// The requested resource is no longer available (`410`).
     Gone(String),
-    /// An unexpected error occurred (`500`).
     InternalServerError,
-    /// The requested resource does not exist (`404`).
     NotFound(String),
-    /// The request payload is larger than the server allows (`413`).
     PayloadTooLarge(String),
-    /// The server cannot serve the request right now (`503`).
     ServiceUnavailable(String),
-    /// The caller sent too many requests in a given time window (`429`).
     TooManyRequests(String),
-    /// Authentication is required or the credentials are invalid (`401`).
     Unauthorized(String),
-    /// The request is well-formed but the server cannot process it (`422`).
     UnprocessableEntity(String),
-    /// The request payload media type is not supported (`415`).
     UnsupportedMediaType(String),
 }
 
 impl ApiError {
-    /// Return the HTTP status and the message to send.
     #[must_use]
     fn status_and_message(self) -> (StatusCode, String) {
         match self {
@@ -103,7 +80,7 @@ impl IntoResponse for ApiError {
 
 impl From<JsonRejection> for ApiError {
     fn from(rejection: JsonRejection) -> Self {
-        // The client receives a stable, server-authored message only
+        // important: The client receives a stable, server-authored message only
         // (`STY-RUST-121`): the framework rejection text carries deserialization and
         // parser detail and the offending value, so only its classification is
         // logged (`OBS-003`) and it is never echoed (`REQ-API-008`, § Error public payload). Each
@@ -156,7 +133,7 @@ impl From<JsonRejection> for ApiError {
 
 impl From<PathRejection> for ApiError {
     fn from(rejection: PathRejection) -> Self {
-        // The client receives a stable, server-authored message only
+        // important: The client receives a stable, server-authored message only
         // (`STY-RUST-121`): axum's path rejection text embeds the raw rejected value
         // and the expected type name, so only its classification is logged
         // (`OBS-003`) and it is never echoed. A parse or UTF-8 failure is a
@@ -176,15 +153,6 @@ impl From<PathRejection> for ApiError {
 }
 
 impl From<ErrorKind> for ApiError {
-    /// Map a failed path-parameter deserialization to a `400` or a `500`.
-    ///
-    /// The known [`ErrorKind`] variants are matched so every classification
-    /// emits its own catalogued event (`OBS-006`) and the server-authored
-    /// message stays free of the raw value and the expected type name
-    /// (`STY-RUST-121`). `ErrorKind` is `#[non_exhaustive]`, so the wildcard is the
-    /// `#[non_exhaustive]` forward-compatibility guard; an unclassified variant
-    /// is an internal `500` under the § 3 response-code table (`REQ-API-011`), not
-    /// a client error, and logs `extractor_fault`.
     fn from(kind: ErrorKind) -> Self {
         match kind {
             ErrorKind::ParseError { .. }
@@ -205,12 +173,6 @@ impl From<ErrorKind> for ApiError {
 }
 
 impl ApiError {
-    /// Log a discrete-list rejection and map it to a `422`.
-    ///
-    /// The catalog declares `enum_validation_failed` at `warn` with fields
-    /// `field` and `reason`; the rejected value itself never reaches the sink
-    /// (`OBS-003`, `OBS-006`). A declared discrete list is a constraint the
-    /// handler enforces, so its violation answers `422` (`REQ-API-011`, `REQ-API-024`).
     pub(crate) fn reject_enum(field: &str) -> Self {
         warn!(
             target: "security",
@@ -222,7 +184,6 @@ impl ApiError {
         Self::UnprocessableEntity("the request contains an unrecognised value".to_owned())
     }
 
-    /// Log an operator-actionable extraction fault and return a generic `500`.
     fn reject_misconfigured_extractor(reason: &'static str) -> Self {
         error!(
             target: "security",
@@ -233,7 +194,6 @@ impl ApiError {
         Self::InternalServerError
     }
 
-    /// Log a client path-parameter failure and return a generic `400`.
     fn reject_path(reason: &'static str) -> Self {
         warn!(
             target: "security",
@@ -248,7 +208,7 @@ impl ApiError {
 
 impl From<QueryRejection> for ApiError {
     fn from(rejection: QueryRejection) -> Self {
-        // The framework rejection text carries the offending field, the
+        // important: The framework rejection text carries the offending field, the
         // expected type and parser detail, so only its classification is logged
         // (`OBS-003`) and the client receives a stable, server-authored message
         // (`STY-RUST-121`). A size-limit rejection is classified before the malformed
@@ -304,13 +264,6 @@ impl From<BytesRejection> for ApiError {
     }
 }
 
-/// Build the one HAL error envelope every error response is served as
-/// (`REQ-API-008`): the message at the root (`STY-RUST-118`) plus `_links.self` to the
-/// request path (`REQ-API-008`, `REQ-API-008`), served as `application/hal+json`
-/// (`REQ-API-003`).
-///
-/// It is the single envelope builder by design: only the root `hal_errors`
-/// middleware calls it, and only after it has read the [`ApiErrorMessage`].
 #[must_use]
 pub(crate) fn error_response(status: StatusCode, message: String, path: &str) -> Response {
     let body = ErrorBody {
@@ -343,25 +296,16 @@ mod tests {
     use tower::ServiceExt as _;
     use tracing_test::traced_test;
 
-    /// Body schema the probe route deserializes into.
-    ///
-    /// The field is never read: it exists only so a wrong-typed body yields a
-    /// `JsonDataError` rather than a `JsonSyntaxError`.
     #[derive(serde::Deserialize, serde::Serialize)]
     struct Probe {
         count: u64,
     }
 
-    /// Query schema the query rejection is exercised against.
-    ///
-    /// The field is never read: it exists only so a malformed query yields a
-    /// `FailedToDeserializeQueryString` rather than a missing-field error.
     #[derive(serde::Deserialize, serde::Serialize)]
     struct QueryProbe {
         count: u64,
     }
 
-    /// Echo the probe count, converting any rejection through the impl.
     async fn probe(
         State(_state): State<AppState>,
         payload: Result<Json<Probe>, JsonRejection>,
@@ -370,7 +314,6 @@ mod tests {
         Ok(Json(probe))
     }
 
-    /// Echo the buffered raw body, converting any rejection through the impl.
     async fn bytes_probe(
         State(_state): State<AppState>,
         body: Result<Bytes, BytesRejection>,
@@ -378,12 +321,6 @@ mod tests {
         body.map_err(ApiError::from)
     }
 
-    /// Drive the probe route and return the response.
-    ///
-    /// A `JsonRejection` cannot be constructed directly, so the tests obtain a
-    /// real one by routing a request through the `Json` extractor. A
-    /// `content_type` of `None` omits the header, exercising the extractor's
-    /// missing-content-type rejection.
     async fn rejection_response(
         body: &str,
         content_type: Option<&str>,
@@ -405,11 +342,6 @@ mod tests {
         Ok(response)
     }
 
-    /// Drive the raw-bytes probe route and return the response.
-    ///
-    /// A `BytesRejection` cannot be constructed directly, so the test obtains a
-    /// real one by routing an over-limit body through the `Bytes` extractor
-    /// under a `DefaultBodyLimit::max` layer.
     async fn bytes_rejection_response(
         body: &str,
         body_limit: usize,
@@ -790,10 +722,6 @@ mod tests {
     async fn query_rejection_invalid_value_logs_one_input_validation_failed()
     -> Result<(), Box<dyn Error>> {
         // Arrange: a `QueryRejection` cannot be constructed directly, so the
-        // test obtains a real one from the extractor's own entry point. The
-        // `Query` extractor rejects only with `FailedToDeserializeQueryString`
-        // (`400 Bad Request`), so the size-limit arm of the `From<QueryRejection>`
-        // impl is a defensive classification that no extractor reaches today.
         let uri: Uri = "/probe?count=LEAK_SENTINEL".parse()?;
 
         // Act
@@ -803,7 +731,6 @@ mod tests {
         let (status, message) = ApiError::from(rejection).status_and_message();
 
         // Assert: the client message is server-authored and stable (`STY-RUST-121`),
-        // and the malformed value never reaches the sink (`OBS-003`).
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(message, "the request query string is invalid");
         logs_assert(|lines| {

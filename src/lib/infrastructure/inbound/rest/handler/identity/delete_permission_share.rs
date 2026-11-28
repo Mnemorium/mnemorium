@@ -1,3 +1,5 @@
+//! The `delete_permission_share` handler: revoke a shared grant.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -9,10 +11,6 @@ use crate::infrastructure::inbound::rest::handler::identity::{ResourceKindWire, 
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Revoke one grant from a resource.
-///
-/// The caller needs `Share` or `ManagePermissions`, and the grant must be
-/// stored on the addressed resource.
 #[utoipa::path(
     delete,
     operation_id = "delete_permission_share",
@@ -65,6 +63,7 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
     security(
         ("bearer_auth" = [])
     ),
+    description = "The caller needs `Share` or `ManagePermissions`, and the grant must be\nstored on the addressed resource.",
     summary = "Revoke a shared grant"
 )]
 pub(crate) async fn delete_permission_share(

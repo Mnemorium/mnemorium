@@ -4,23 +4,14 @@
 //! gallery item cascades through the medium to the file (`fk_resource_auth_parent`).
 //! When the file row survives the reference removal, its resource must survive
 //! too, so it moves to an orphan resource owned by the uploader: the owner and
-//! the root keep reading it (`REQ-AUTHORIZATION-025-C`), and a later upload that
-//! dedups to the row finds an addressable file rather than a bare row.
+//! the root keep reading it, and a later upload that dedups to the row finds an
+//! addressable file rather than a bare row.
 
 use crate::domain::model::{File, ResourceKind, ResourceRef, Visibility};
 use crate::domain::port::{
     IdentityUnitOfWork, NewResource, RepositoryError, ResourceRepository as _,
 };
 
-/// Detach `file`'s resource from the typed asset that is about to disappear.
-///
-/// The resource keeps its owner and becomes parentless. A row whose resource is
-/// already missing — a state an earlier defect could leave — gets one recreated,
-/// so the guarantee holds for stored data as well as for new removals.
-///
-/// # Errors
-///
-/// Returns the repository error when the resource cannot be moved or recreated.
 pub(crate) async fn detach_backing_file<U>(
     unit_of_work: &mut U,
     file: &File,
@@ -64,7 +55,6 @@ mod tests {
     use crate::domain::port::MockResourceRepository;
     use crate::test_helpers::TestUnitOfWork;
 
-    /// A stored file owned by `owner`.
     fn file(owner: i64) -> Result<File, Box<dyn Error>> {
         Ok(File::try_new(
             100,
@@ -80,7 +70,6 @@ mod tests {
         )?)
     }
 
-    /// The resource the recreated file carries.
     #[fixture]
     fn stored_resource() -> Resource {
         Resource::from_stored(

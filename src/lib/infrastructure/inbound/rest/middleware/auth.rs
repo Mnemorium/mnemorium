@@ -1,3 +1,5 @@
+//! Bearer-token authentication and the authenticated-caller extractor.
+
 use std::future::{Future, ready};
 use std::sync::Arc;
 
@@ -12,12 +14,10 @@ use crate::domain::NumericID;
 use crate::domain::port::{TokenProvider, TokenProviderError};
 use crate::infrastructure::inbound::rest::ApiError;
 
-/// Authenticated user identifier attached to a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AuthenticatedUser(NumericID);
 
 impl AuthenticatedUser {
-    /// Return the authenticated user identifier.
     #[must_use]
     pub(crate) fn user_id(self) -> NumericID {
         self.0
@@ -50,8 +50,6 @@ where
     }
 }
 
-/// Require a valid `Bearer` token and attach the authenticated user to the
-/// request.
 pub(crate) async fn authenticate<P>(
     State(token_provider): State<Arc<P>>,
     mut request: Request,
@@ -131,19 +129,15 @@ mod tests {
     use std::error::Error;
     use tower::ServiceExt as _;
 
-    /// Echo the caller identifier the extractor recovered from the request.
     async fn stub(caller: AuthenticatedUser) -> Json<Value> {
         Json(json!({ "user_id": caller.user_id() }))
     }
 
-    /// Application state with the fixture token provider that is never
-    /// consulted (the middleware layer carries its own mock).
     #[fixture]
     fn state() -> Result<AppState, Box<dyn Error>> {
         app_state()
     }
 
-    /// Router guarding `stub` with `authenticate` over a mocked provider.
     fn router_with(provider: MockTokenProvider) -> Result<axum::Router, Box<dyn Error>> {
         Ok(axum::Router::new()
             .route("/", get(stub))
@@ -154,8 +148,6 @@ mod tests {
             .with_state(state()?))
     }
 
-    /// Send a GET to `router` carrying `authorization` as the
-    /// `Authorization` header value, when present.
     async fn send(
         router: axum::Router,
         authorization: Option<HeaderValue>,

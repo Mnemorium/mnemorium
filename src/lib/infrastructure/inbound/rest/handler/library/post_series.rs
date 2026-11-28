@@ -1,3 +1,5 @@
+//! The `post_series` handler: create a show.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -12,17 +14,14 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create a show.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create a show.")]
 #[non_exhaustive]
 pub(crate) struct PostSeriesRequest {
-    /// Country of origin as an ISO 3166-1 alpha-2 code, when known.
     #[schema(example = "US", pattern = "^[A-Za-z]{2}$")]
     pub country_of_origin: Option<String>,
-    /// Identifier of the image holding the show's artwork, when set.
     #[schema(example = 1)]
     pub cover_image_id: Option<NumericID>,
-    /// Date of the first airing, in `YYYY-MM-DD` form, when known.
     #[schema(
         format = "date",
         min_length = 10,
@@ -30,26 +29,17 @@ pub(crate) struct PostSeriesRequest {
         example = "1990-04-08"
     )]
     pub first_air_date: Option<String>,
-    /// Genres of the show.
     #[schema(min_length = 1)]
     pub genres: Option<Vec<String>>,
-    /// Name of the show; must not begin or end with whitespace. The submitted
-    /// value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
         pattern = r"^[^\s\u0085](?:[\s\S]*[^\s\u0085])?$"
     )]
     pub name: String,
-    /// Plot of the show, when known.
     pub plot: Option<String>,
 }
 
-/// Create a show.
-///
-/// Creating a show requires the `CreateChild` action on the catalogue with the
-/// show child kind. Creation is insert-only: the schema holds no unique show
-/// name, so a repeated name creates another show.
 #[utoipa::path(
     post,
     operation_id = "post_series",
@@ -118,6 +108,7 @@ pub(crate) struct PostSeriesRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Creating a show requires the `CreateChild` action on the catalogue with the\nshow child kind. Creation is insert-only: the schema holds no unique show\nname, so a repeated name creates another show.",
     summary = "Create a show"
 )]
 pub(crate) async fn post_series(

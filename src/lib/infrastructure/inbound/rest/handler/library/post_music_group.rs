@@ -1,3 +1,5 @@
+//! The `post_music_group` handler: create a music group.
+
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -11,15 +13,12 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, UriReference, hal_json};
 
-/// Payload to create a music group.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to create a music group.")]
 #[non_exhaustive]
 pub(crate) struct PostMusicGroupRequest {
-    /// Identifier of the image holding the group's artwork, when set.
     #[schema(example = 1)]
     pub cover_image_id: Option<NumericID>,
-    /// Stage name of the group; must not begin or end with whitespace. The
-    /// submitted value is stored unchanged.
     #[schema(
         min_length = 1,
         max_length = 100,
@@ -28,12 +27,6 @@ pub(crate) struct PostMusicGroupRequest {
     pub name: String,
 }
 
-/// Create a music group.
-///
-/// Creating a group requires `CreateChild` for a music group on the
-/// **Catalogue**. The name must not begin or end with whitespace and must be unique; the
-/// optional cover
-/// must be a viewable `LIBRARY` image.
 #[utoipa::path(
     post,
     operation_id = "post_music_group",
@@ -102,6 +95,7 @@ pub(crate) struct PostMusicGroupRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Creating a group requires `CreateChild` for a music group on the\n**Catalogue**. The name must not begin or end with whitespace and must be unique; the\noptional cover\nmust be a viewable `LIBRARY` image.",
     summary = "Create a music group"
 )]
 pub(crate) async fn post_music_group(

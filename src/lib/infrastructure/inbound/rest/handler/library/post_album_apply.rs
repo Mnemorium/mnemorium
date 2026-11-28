@@ -1,3 +1,5 @@
+//! The `apply_album_metadata` handler: apply external metadata to a music album.
+
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use serde::Deserialize;
@@ -13,49 +15,36 @@ use crate::infrastructure::inbound::rest::handler::{JsonObject, NoParametersQuer
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
 
-/// Reference to the provider work an apply resolves.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Reference to the provider work an apply resolves.")]
 #[non_exhaustive]
 pub(crate) struct ApplyReferenceRequest {
-    /// Identifier the provider issued.
     #[schema(example = "75b3b57b-5f6f-3c1f-9b7e-9b2f0a2b4b6e")]
     pub id: String,
-    /// Provider that issued the identifier (`musicbrainz`).
     #[schema(value_type = MusicProviderRequest, example = "musicbrainz")]
     pub provider: String,
 }
 
-/// One recording the apply places at a destination address.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "One recording the apply places at a destination address.")]
 #[non_exhaustive]
 pub(crate) struct ApplyPlacementRequest {
-    /// Album-scoped index of the destination medium.
     #[schema(example = 1)]
     pub medium_index: u8,
-    /// Identifier of the recording to move.
     #[schema(example = 5)]
     pub recording_id: NumericID,
-    /// Index of the destination track within the medium.
     #[schema(example = 1)]
     pub track_index: u8,
 }
 
-/// Payload to apply external metadata to a music album.
 #[derive(Debug, Deserialize, ToSchema)]
+#[schema(description = "Payload to apply external metadata to a music album.")]
 #[non_exhaustive]
 pub(crate) struct ApplyAlbumRequest {
-    /// Recordings to move into the applied structure; omit to leave every
-    /// placement unchanged.
     pub placements: Option<Vec<ApplyPlacementRequest>>,
-    /// Reference to the provider work.
     pub reference: ApplyReferenceRequest,
 }
 
-/// Apply external metadata to a music album.
-///
-/// Applying metadata requires `ViewMetadata` and then `EditMetadata` on the
-/// album. The provider reference is resolved once; the album and its medium
-/// structure are written, and only the supplied placements move a recording.
 #[utoipa::path(
     post,
     operation_id = "apply_album_metadata",
@@ -130,6 +119,7 @@ pub(crate) struct ApplyAlbumRequest {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Applying metadata requires `ViewMetadata` and then `EditMetadata` on the\nalbum. The provider reference is resolved once; the album and its medium\nstructure are written, and only the supplied placements move a recording.",
     summary = "Apply external metadata to a music album"
 )]
 pub(crate) async fn post_album_apply(

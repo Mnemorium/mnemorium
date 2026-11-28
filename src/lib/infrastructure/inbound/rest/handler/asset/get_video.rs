@@ -1,3 +1,5 @@
+//! The `get_video` handler: fetch a typed video.
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
@@ -18,48 +20,34 @@ use crate::infrastructure::inbound::rest::{
     ApiError, AppState, CacheControlHeader, ErrorBody, Link, hal_json,
 };
 
-/// HAL links exposed by a typed-video representation.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(description = "HAL links exposed by a typed-video representation.")]
 #[non_exhaustive]
 struct AssetVideoLinks {
-    /// Link to the video's playable content.
     pub content: Link,
-    /// Link to the stored file backing the video.
     pub file: Link,
-    /// Link to the video resource itself.
     #[serde(rename = "self")]
     pub self_link: Link,
 }
 
-/// Representation of a typed video.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(description = "Representation of a typed video.")]
 #[non_exhaustive]
 struct AssetVideoResponse {
-    /// Codec of the video.
     pub codec: String,
-    /// Identifier of the colour space.
     pub color_id: String,
-    /// Duration of the video, in milliseconds.
     pub duration_ms: f64,
-    /// Identifier of the backing file.
     pub file_id: NumericID,
-    /// Number of frames.
     pub frame_count: i64,
-    /// Height in pixels.
     pub height: i64,
-    /// Unique identifier of the video.
     pub id: NumericID,
-    /// Links to the video, its backing file and its content.
     #[serde(rename = "_links")]
     pub links: AssetVideoLinks,
-    /// Scan type.
     pub scan_type: ScanType,
-    /// Width in pixels.
     pub width: i64,
 }
 
 impl AssetVideoResponse {
-    /// Map a fetched video onto its HTTP representation.
     #[must_use]
     fn from_response(response: &GetVideoResponseData) -> Self {
         Self {
@@ -81,7 +69,6 @@ impl AssetVideoResponse {
     }
 }
 
-/// Map a fetch-video error to its API error.
 impl From<GetVideoError> for ApiError {
     fn from(err: GetVideoError) -> Self {
         match err {
@@ -92,7 +79,6 @@ impl From<GetVideoError> for ApiError {
     }
 }
 
-/// Fetch one typed video by its identifier.
 #[utoipa::path(
     get,
     operation_id = "get_video",

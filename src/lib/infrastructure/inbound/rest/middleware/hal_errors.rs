@@ -9,13 +9,6 @@ use serde_json::Value;
 
 use crate::infrastructure::inbound::rest::{ApiErrorMessage, error_response};
 
-/// Rewrap every `4xx`/`5xx` response as the HAL error envelope (`REQ-API-008`).
-///
-/// The envelope carries the extracted message at the root and a `_links.self`
-/// pointing at the request path, never the query string (`REQ-API-008`). The
-/// original status is preserved; every original header except `Content-Type`
-/// and `Content-Length` is kept, so `Allow`, `Location` and `WWW-Authenticate`
-/// survive the rewrite.
 pub(crate) async fn hal_errors(request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;
@@ -26,13 +19,6 @@ pub(crate) async fn hal_errors(request: Request, next: Next) -> Response {
 
     let (parts, body) = response.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.unwrap_or_default();
-    // The message attached by `ApiError` takes precedence; otherwise a JSON body
-    // the application authored — served as `application/json` or
-    // `application/hal+json` and carrying `error` as its only top-level key — is
-    // reused, and finally the status reason phrase is synthesized. A body that is
-    // neither is never reused verbatim, because an unverified plain-text or JSON
-    // body may carry extractor or framework wording, an expected type name, or a
-    // rejected value, which `STY-RUST-121` forbids (`STY-RUST-121`, § Error public payload).
     let message = if let Some(message) = parts.extensions.get::<ApiErrorMessage>() {
         message.0.clone()
     } else {
@@ -82,8 +68,6 @@ mod tests {
     use std::error::Error;
     use tower::ServiceExt as _;
 
-    /// Router exercising the middleware over an `ApiError`, a raw JSON error, a
-    /// textual error, a healthy route and a method restriction.
     #[fixture]
     fn router() -> Router {
         Router::new()
@@ -125,7 +109,6 @@ mod tests {
             .layer(middleware::from_fn(hal_errors))
     }
 
-    /// Send a body-less request through `router`.
     async fn send(router: Router, method: &str, uri: &str) -> Result<Response, Box<dyn Error>> {
         let request = Request::builder()
             .method(method)
@@ -134,7 +117,6 @@ mod tests {
         Ok(router.oneshot(request).await?)
     }
 
-    /// Return the media type declared by `response`.
     fn content_type(response: &Response) -> Option<&str> {
         response
             .headers()

@@ -1,3 +1,5 @@
+//! The SQLite `Credential` repository adapter.
+
 use sqlx::{QueryBuilder, Sqlite, Transaction};
 
 use crate::domain::model::Credential;
@@ -5,14 +7,11 @@ use crate::domain::port::{CredentialFilter, CredentialRepository, RepositoryErro
 
 use super::model::Credential as SqlxCredential;
 
-/// Repository persisting credentials, backed by a `SQLite` transaction.
 pub(crate) struct SqlxCredentialRepository<'transaction> {
-    /// Transaction the repository reads from and writes to.
     transaction: &'transaction mut Transaction<'static, Sqlite>,
 }
 
 impl<'transaction> SqlxCredentialRepository<'transaction> {
-    /// Create a new repository bound to `transaction`.
     #[must_use]
     pub(crate) fn new(transaction: &'transaction mut Transaction<'static, Sqlite>) -> Self {
         Self { transaction }
@@ -84,7 +83,6 @@ impl CredentialRepository for SqlxCredentialRepository<'_> {
     }
 }
 
-/// Map a persisted credential row back to the domain model.
 fn domain_credential(row: SqlxCredential) -> Result<Credential, RepositoryError> {
     Credential::try_new(row.credential_id, row.password_hash, row.updated_at)
         .map_err(|_| RepositoryError::DataIntegrityViolation)

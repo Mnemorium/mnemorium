@@ -1,14 +1,10 @@
-/// The one application-side authorizer every use case calls.
+//! The application layer: the authorization, backing-file and cover rules and the use cases.
+
 mod authorization;
-/// Keeps a backing file addressable when its reference is removed.
 mod backing_file;
-/// The cover-art readability rule every use case that writes a cover calls.
 mod cover;
-/// The tri-state field a partial-update command leaves alone, clears or replaces.
 mod field_update;
-/// The application use-case ports.
 pub(crate) mod port;
-/// The application use-case implementations.
 pub(crate) mod use_case;
 
 pub(crate) use self::authorization::{allows, authorize};

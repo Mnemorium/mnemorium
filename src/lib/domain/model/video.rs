@@ -1,101 +1,74 @@
+//! The `Video` model.
+
 use crate::domain::model::AssetScope;
 use crate::domain::{NonNegativeF64, NumericID, PositiveI64};
 
-/// Error returned when initialising a `Video`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum VideoError {
-    /// The duration is not finite or is negative.
     #[error("video duration must be finite and non-negative")]
     DurationMsInvalid,
-    /// The frame count is not positive.
     #[error("video frame count must be greater than zero")]
     FrameCountNotPositive,
-    /// The height is not positive.
     #[error("video height must be greater than zero")]
     HeightNotPositive,
-    /// The width is not positive.
     #[error("video width must be greater than zero")]
     WidthNotPositive,
 }
 
-/// Scan type of a video stream.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema,
 )]
+#[schema(description = "Scan type of a video stream.")]
 #[serde(rename_all = "UPPERCASE")]
 #[non_exhaustive]
 pub(crate) enum ScanType {
-    /// Interlaced scan of two separate fields per frame.
     Interlaced,
-    /// Macroblock-adaptive frame/field scan.
     Mbaff,
-    /// Picture-adaptive frame/field scan.
     Paff,
-    /// Progressive scan of one frame at a time.
     Progressive,
 }
 
-/// A video stored on the server.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Video {
-    /// Codec of the video.
     codec: String,
-    /// Identifier of the colour space of the video.
     color_id: String,
-    /// Duration of the video, in milliseconds.
     duration_ms: f64,
-    /// Identifier of the backing file.
     file_id: NumericID,
-    /// Number of frames in the video.
     frame_count: i64,
-    /// Height of the video, in pixels.
     height: i64,
-    /// Unique identifier of the video.
     id: NumericID,
-    /// Scan type of the video.
     scan_type: ScanType,
-    /// Asset scope fixed by the first attachment, when set.
     scope: Option<AssetScope>,
-    /// Width of the video, in pixels.
     width: i64,
 }
 
 impl Video {
-    /// Return the codec of the video.
     #[must_use]
     pub(crate) fn codec(&self) -> &str {
         &self.codec
     }
 
-    /// Return the identifier of the colour space of the video.
     #[must_use]
     pub(crate) fn color_id(&self) -> &str {
         &self.color_id
     }
 
-    /// Return the duration of the video, in milliseconds.
     #[must_use]
     pub(crate) fn duration_ms(&self) -> f64 {
         self.duration_ms
     }
 
-    /// Return the identifier of the backing file.
     #[must_use]
     pub(crate) fn file_id(&self) -> NumericID {
         self.file_id
     }
 
-    /// Return the number of frames in the video.
     #[must_use]
     pub(crate) fn frame_count(&self) -> i64 {
         self.frame_count
     }
 
-    /// Build a `Video` from probed metadata, which is valid by construction.
-    ///
-    /// The probed measurements carry the validated scalar types, so the
-    /// conversion has no error branch.
     #[must_use]
     pub(crate) fn from_probed(
         id: NumericID,
@@ -117,40 +90,26 @@ impl Video {
         }
     }
 
-    /// Return the height of the video, in pixels.
     #[must_use]
     pub(crate) fn height(&self) -> i64 {
         self.height
     }
 
-    /// Return the unique identifier of the video.
     #[must_use]
     pub(crate) fn id(&self) -> NumericID {
         self.id
     }
 
-    /// Return the scan type of the video.
     #[must_use]
     pub(crate) fn scan_type(&self) -> ScanType {
         self.scan_type
     }
 
-    /// Return the scope fixed by the first attachment, if any.
     #[must_use]
     pub(crate) fn scope(&self) -> Option<AssetScope> {
         self.scope
     }
 
-    /// Initialise a new `Video`, validating `duration_ms`, `frame_count`,
-    /// `width` and `height`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`VideoError::DurationMsInvalid`] when `duration_ms` is not
-    /// finite or is negative, [`VideoError::FrameCountNotPositive`] when
-    /// `frame_count` is not positive, [`VideoError::WidthNotPositive`] when `width`
-    /// is not positive, and [`VideoError::HeightNotPositive`] when `height` is not
-    /// positive.
     pub(crate) fn try_new(
         id: NumericID,
         duration_ms: f64,
@@ -189,29 +148,20 @@ impl Video {
         })
     }
 
-    /// Return the width of the video, in pixels.
     #[must_use]
     pub(crate) fn width(&self) -> i64 {
         self.width
     }
 }
 
-/// Metadata extracted from a video file.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub(crate) struct ProbedVideo {
-    /// Codec of the video.
     pub codec: String,
-    /// Identifier of the colour space of the video.
     pub color_id: String,
-    /// Duration of the video, in milliseconds.
     pub duration_ms: NonNegativeF64,
-    /// Number of frames in the video.
     pub frame_count: PositiveI64,
-    /// Height of the video, in pixels.
     pub height: PositiveI64,
-    /// Scan type of the video.
     pub scan_type: ScanType,
-    /// Width of the video, in pixels.
     pub width: PositiveI64,
 }

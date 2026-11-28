@@ -1,3 +1,5 @@
+//! The `delete_gallery` handler: delete a gallery.
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 
@@ -8,7 +10,6 @@ use crate::infrastructure::inbound::rest::handler::library::parse_gallery_id;
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody};
 
-/// Map a delete-gallery error to its API error.
 impl From<DeleteGalleryError> for ApiError {
     fn from(err: DeleteGalleryError) -> Self {
         match err {
@@ -21,15 +22,6 @@ impl From<DeleteGalleryError> for ApiError {
     }
 }
 
-/// Delete a gallery and its items by its identifier.
-///
-/// Deleting a gallery requires the `Delete` action on it; the resource's owner
-/// and the Root Admin hold it. A caller who can read the gallery but may not
-/// delete it answers `403 Forbidden`; one that cannot read it answers `404 Not
-/// Found`. The seeded default gallery (identifier `0`) is never deletable and
-/// answers `409`. Deletion removes the gallery, its items and their media rows,
-/// and the backing file row only where the caller may view the file; the stored
-/// bytes are never touched.
 #[utoipa::path(
     delete,
     operation_id = "delete_gallery",
@@ -83,6 +75,7 @@ impl From<DeleteGalleryError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
+    description = "Deleting a gallery requires the `Delete` action on it; the resource's owner\nand the Root Admin hold it. A caller who can read the gallery but may not\ndelete it answers `403 Forbidden`; one that cannot read it answers `404 Not\nFound`. The seeded default gallery (identifier `0`) is never deletable and\nanswers `409`. Deletion removes the gallery, its items and their media rows,\nand the backing file row only where the caller may view the file; the stored\nbytes are never touched.",
     summary = "Delete a gallery"
 )]
 pub(crate) async fn delete_gallery(

@@ -6,9 +6,7 @@ use tracing::{error, warn};
 
 use crate::domain::port::{RepositoryError, UnitOfWorkError};
 
-/// `SQLite` extended result code for a trigger `RAISE(ABORT)`
-/// (`SQLITE_CONSTRAINT_TRIGGER`), which `sqlx` collapses into `ErrorKind::Other`.
-/// The code is `1811`, carried as a string because the consumer compares text.
+// important: 1811 is SQLite's extended result code for a constraint raised by a trigger.
 const SQLITE_CONSTRAINT_TRIGGER: &str = "1811";
 
 impl From<Error> for RepositoryError {
@@ -28,7 +26,7 @@ impl From<Error> for RepositoryError {
                 ErrorKind::ExclusionViolation => {
                     ("exclusion_violation", false, Self::DataIntegrityViolation)
                 }
-                // A trigger `RAISE(ABORT)` guards the current state: the
+                // important: A trigger `RAISE(ABORT)` guards the current state: the
                 // requested write conflicts with the persisted row. The
                 // extended code classifies the failure; it is never logged
                 // (`OBS-003`).
@@ -76,7 +74,7 @@ impl From<Error> for RepositoryError {
 
 impl From<Error> for UnitOfWorkError {
     fn from(err: Error) -> Self {
-        // These arms are never expected constraints: the schema declares no
+        // important: These arms are never expected constraints: the schema declares no
         // `DEFERRABLE` foreign key, so `begin`/`commit`/`rollback` cannot
         // surface one. Every arm is therefore a `port_fault` at `error`
         // (`OBS-005`, § 9 § 2).
@@ -112,12 +110,6 @@ impl From<Error> for UnitOfWorkError {
     }
 }
 
-/// Emit the catalogued `output_validation_failed` event for stored data that
-/// fails to decode or validate, and return the mapped repository error.
-///
-/// The adapter owns the detail of a stored value that no longer matches the
-/// domain (`OBS-002`). Only the stable `reason` classification reaches the
-/// sink; the stored value and the decoder detail never do (`OBS-003`).
 pub(crate) fn stored_data_invalid(reason: &'static str) -> RepositoryError {
     warn!(
         target: "security",
@@ -128,17 +120,6 @@ pub(crate) fn stored_data_invalid(reason: &'static str) -> RepositoryError {
     RepositoryError::DataIntegrityViolation
 }
 
-/// Emit the catalogued event for a classified `sqlx` failure (`OBS-006`).
-///
-/// An expected constraint is a constraint outcome a use case handles as a
-/// business result (`AlreadyExist`, `Conflict`), so it is a reviewable event
-/// logged at `warn` as `constraint_rejected`. Every other failure is an
-/// operator-actionable dependency fault logged at `error` as `port_fault`
-/// (`OBS-005`). Only the stable `kind` and `operation` are logged, never the
-/// `sqlx` error `Debug` or a driver code (`OBS-003`).
-///
-/// Exposed to the other `SQLx` outbound adapters so a failure they classify
-/// themselves is logged once, at the adapter that owns it (`OBS-002`).
 pub(crate) fn emit_catalogued_failure(kind: &str, operation: &str, expected_constraint: bool) {
     if expected_constraint {
         warn!(
@@ -167,7 +148,6 @@ mod tests {
     use std::error::Error;
     use tracing_test::traced_test;
 
-    /// Build an in-memory `SQLite` pool holding `schema`.
     async fn probe_pool(schema: &'static str) -> Result<SqlitePool, Box<dyn Error>> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)

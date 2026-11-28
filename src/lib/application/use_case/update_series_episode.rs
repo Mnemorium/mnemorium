@@ -1,3 +1,5 @@
+//! The `UpdateSeriesEpisode` use case.
+
 use crate::application::authorization::authorize;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
@@ -17,14 +19,11 @@ use crate::domain::port::{
 };
 use crate::domain::service::{NamePolicy, NamePolicyError};
 
-/// Use case implementation for updating a season episode partially.
 pub(crate) struct UpdateSeriesEpisode<F> {
-    /// Factory opening the unit of work wrapping the update.
     unit_of_work_factory: Arc<F>,
 }
 
 impl<F: UnitOfWorkFactory> UpdateSeriesEpisode<F> {
-    /// Create a new use case.
     #[must_use]
     pub(crate) fn new(unit_of_work_factory: Arc<F>) -> Self {
         Self {
@@ -189,7 +188,6 @@ where
                     Ok(value)
                 }
                 Err(error) => {
-                    // The unit-of-work adapter owns the rollback-failure log (OBS-002).
                     let _rollback = unit_of_work.rollback().await;
                     Err(error)
                 }
@@ -217,10 +215,8 @@ mod tests {
     use std::error::Error;
     use std::sync::atomic::Ordering;
 
-    /// The use case under test, bound to the mocked unit-of-work factory.
     type UseCase = UpdateSeriesEpisode<TestFactory>;
 
-    /// Build a Library test harness around the given mocks.
     fn harness_with(
         users: MockUserRepository,
         resources: MockResourceRepository,
@@ -235,12 +231,10 @@ mod tests {
         GalleryFactoryHarness::new(unit_of_work)
     }
 
-    /// A show whose season 1 holds `episodes`.
     fn series_with_episodes(episodes: Vec<Episode>) -> Result<Series, Box<dyn Error>> {
         sample_series(7, vec![sample_season(1, episodes)])
     }
 
-    /// A command that names no field.
     #[fixture]
     fn empty_command() -> UpdateSeriesEpisodeCommand {
         UpdateSeriesEpisodeCommand::new(1, 7, 1, 1, None, None, FieldUpdate::Absent)
