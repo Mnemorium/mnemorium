@@ -171,6 +171,10 @@ impl Authorization {
             return Self::decision(access, true, Reason::Root, Vec::new(), None);
         }
 
+        if resource.kind().is_asset() {
+            return Self::evaluate_asset(caller, access, action, child_kind);
+        }
+
         if resource.kind() == ResourceKind::User
             && resource.entity_id() == caller.id()
             && action.is_read()
@@ -212,6 +216,9 @@ impl Authorization {
         if lend_relations
             && Self::is_lent_action(action)
             && access.relations().iter().any(|relation| {
+                if !relation.kind().is_containment() {
+                    return false;
+                }
                 let container = ResourceAccess::new(
                     relation.container().clone(),
                     relation.ancestors().to_vec(),
@@ -225,6 +232,41 @@ impl Authorization {
         }
 
         Self::decision(access, false, Reason::Default, matched, None)
+    }
+
+    fn evaluate_asset(
+        caller: &User,
+        access: &ResourceAccess,
+        action: Action,
+        child_kind: Option<ChildKind>,
+    ) -> Decision {
+        let resource = access.resource();
+
+        if resource
+            .owner_id()
+            .is_some_and(|owner_id| owner_id == caller.id())
+        {
+            return Self::decision(access, true, Reason::Owner, Vec::new(), None);
+        }
+
+        let Some((holder, ancestors)) = access.ancestors().split_first() else {
+            return Self::decision(access, false, Reason::Default, Vec::new(), None);
+        };
+        let holder_access = ResourceAccess::new(
+            holder.clone(),
+            ancestors.to_vec(),
+            access.grants().to_vec(),
+            Vec::new(),
+        );
+        let holder_decision = Self::evaluate(caller, &holder_access, action, child_kind, true);
+        let explanation = holder_decision.explanation();
+        Self::decision(
+            access,
+            explanation.allowed,
+            explanation.reason,
+            explanation.matched.clone(),
+            explanation.denied_by,
+        )
     }
 
     #[must_use]
@@ -266,12 +308,13 @@ impl Authorization {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
     use std::error::Error;
 
     use crate::domain::NumericID;
     use crate::domain::model::{
         ChildKind, Grant, GrantEffect, Principal, RelationSource, Resource, ResourceAccess,
-        ResourceKind, ResourceRole, Role, User, Visibility,
+        ResourceKind, ResourceRelationKind, ResourceRole, Role, User, Visibility,
     };
 
     fn user(id: NumericID, role: Role) -> Result<User, Box<dyn Error>> {
@@ -291,6 +334,16 @@ mod tests {
         visibility: Visibility,
     ) -> Resource {
         Resource::from_stored(id, kind, id, owner, None, visibility)
+    }
+
+    fn held_resource(
+        id: NumericID,
+        kind: ResourceKind,
+        owner: Option<NumericID>,
+        auth_parent_id: NumericID,
+        visibility: Visibility,
+    ) -> Resource {
+        Resource::from_stored(id, kind, id, owner, Some(auth_parent_id), visibility)
     }
 
     fn access(
@@ -597,24 +650,36 @@ mod tests {
         Ok(())
     }
 
-    // proves: SCN-AUTHORIZATION-003-A, SCN-AUTHORIZATION-003-B, SCN-AUTHORIZATION-003-D, SCN-AUTHORIZATION-003-E — Business rule
+    // proves: SCN-AUTHORIZATION-003-A, SCN-AUTHORIZATION-003-B — Business rule
     #[test]
-    fn a_relation_lends_a_read_action_only() -> Result<(), Box<dyn Error>> {
+    fn an_album_membership_lends_listening_but_no_download_or_edit() -> Result<(), Box<dyn Error>> {
         // Arrange
         let caller = user(3, Role::Standard)?;
-        let playlist = resource(10, ResourceKind::MusicPlaylist, Some(9), Visibility::Public);
+        let album = resource(10, ResourceKind::MusicAlbum, Some(9), Visibility::Public);
+        let relation = RelationSource::new(
+            ResourceRelationKind::AlbumMember,
+            album,
+            Vec::new(),
+            Vec::new(),
+        );
         let recording = access(
             resource(11, ResourceKind::MusicRecording, None, Visibility::Private),
             Vec::new(),
-            vec![RelationSource::new(playlist, Vec::new(), Vec::new())],
+            vec![relation],
         );
 
         // Act
+        let discover = Authorization::authorize(&caller, &recording, Action::Discover, None);
+        let metadata = Authorization::authorize(&caller, &recording, Action::ViewMetadata, None);
         let stream = Authorization::authorize(&caller, &recording, Action::Stream, None);
+        let download = Authorization::authorize(&caller, &recording, Action::Download, None);
         let edit = Authorization::authorize(&caller, &recording, Action::EditMetadata, None);
 
         // Assert
+        assert!(discover.is_allowed());
+        assert!(metadata.is_allowed());
         assert!(stream.is_allowed());
+        assert!(!download.is_allowed());
         assert!(!edit.is_allowed());
         Ok(())
     }
@@ -624,7 +689,7 @@ mod tests {
     fn a_deny_on_the_target_defeats_a_relation_lend() -> Result<(), Box<dyn Error>> {
         // Arrange
         let caller = user(3, Role::Standard)?;
-        let playlist = resource(10, ResourceKind::MusicPlaylist, Some(9), Visibility::Public);
+        let album = resource(10, ResourceKind::MusicAlbum, Some(9), Visibility::Public);
         let grants = vec![grant(
             Principal::User(3),
             11,
@@ -634,7 +699,12 @@ mod tests {
         let recording = access(
             resource(11, ResourceKind::MusicRecording, None, Visibility::Private),
             grants,
-            vec![RelationSource::new(playlist, Vec::new(), Vec::new())],
+            vec![RelationSource::new(
+                ResourceRelationKind::AlbumMember,
+                album,
+                Vec::new(),
+                Vec::new(),
+            )],
         );
 
         // Act
@@ -642,6 +712,210 @@ mod tests {
 
         // Assert
         assert!(!stream.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-003-D, SCN-AUTHORIZATION-003-E — Security
+    #[test]
+    fn a_reference_or_credit_edge_lends_nothing() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let playlist = resource(10, ResourceKind::MusicPlaylist, Some(9), Visibility::Public);
+        let group = resource(12, ResourceKind::MusicGroup, Some(9), Visibility::Public);
+        let recording = access(
+            resource(11, ResourceKind::MusicRecording, None, Visibility::Private),
+            Vec::new(),
+            vec![RelationSource::new(
+                ResourceRelationKind::PlaylistEntry,
+                playlist,
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let album = access(
+            resource(13, ResourceKind::MusicAlbum, None, Visibility::Private),
+            Vec::new(),
+            vec![RelationSource::new(
+                ResourceRelationKind::GroupMember,
+                group,
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+
+        // Act
+        let metadata = Authorization::authorize(&caller, &recording, Action::ViewMetadata, None);
+        let stream = Authorization::authorize(&caller, &recording, Action::Stream, None);
+        let view = Authorization::authorize(&caller, &album, Action::View, None);
+
+        // Assert
+        assert!(!metadata.is_allowed());
+        assert!(!stream.is_allowed());
+        assert!(!view.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-025-A — Business rule
+    #[test]
+    fn catalogue_artwork_follows_its_resource() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let album = resource(10, ResourceKind::MusicAlbum, Some(9), Visibility::Public);
+        let image = held_resource(11, ResourceKind::Image, Some(9), 10, Visibility::Private);
+        let file = held_resource(12, ResourceKind::File, Some(9), 11, Visibility::Private);
+        let image_access = ResourceAccess::new(image, vec![album.clone()], Vec::new(), Vec::new());
+        let file_access = ResourceAccess::new(file, vec![album], Vec::new(), Vec::new());
+
+        // Act
+        let artwork = Authorization::authorize(&caller, &image_access, Action::View, None);
+        let backing = Authorization::authorize(&caller, &file_access, Action::View, None);
+
+        // Assert
+        assert!(artwork.is_allowed());
+        assert!(backing.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-025-B — Business rule
+    #[test]
+    fn a_gallery_image_follows_its_gallery() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let gallery = resource(10, ResourceKind::Gallery, Some(9), Visibility::Private);
+        let item = held_resource(11, ResourceKind::GalleryItem, None, 10, Visibility::Private);
+        let image = held_resource(12, ResourceKind::Image, Some(9), 11, Visibility::Private);
+        let grants = vec![grant(
+            Principal::User(3),
+            10,
+            ResourceRole::Viewer,
+            GrantEffect::Allow,
+        )];
+        let access = ResourceAccess::new(image, vec![item, gallery], grants, Vec::new());
+
+        // Act
+        let view = Authorization::authorize(&caller, &access, Action::View, None);
+
+        // Assert
+        assert!(view.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-025-C — Security
+    #[test]
+    fn an_orphan_asset_is_owner_only() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let owner = user(4, Role::Standard)?;
+        let access = access(
+            resource(10, ResourceKind::Image, Some(4), Visibility::Public),
+            Vec::new(),
+            Vec::new(),
+        );
+
+        // Act
+        let other = Authorization::authorize(&caller, &access, Action::View, None);
+        let own = Authorization::authorize(&owner, &access, Action::View, None);
+
+        // Assert
+        assert!(!other.is_allowed());
+        assert!(own.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-025-D — Business rule
+    #[test]
+    fn a_playlist_cover_follows_its_playlist() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let playlist = resource(10, ResourceKind::MusicPlaylist, Some(9), Visibility::Public);
+        let image = held_resource(11, ResourceKind::Image, Some(9), 10, Visibility::Private);
+        let access = ResourceAccess::new(image, vec![playlist], Vec::new(), Vec::new());
+
+        // Act
+        let view = Authorization::authorize(&caller, &access, Action::View, None);
+
+        // Assert
+        assert!(view.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-025-E — Security
+    #[test]
+    fn a_deny_on_the_holder_denies_the_asset() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let album = resource(10, ResourceKind::MusicAlbum, Some(9), Visibility::Public);
+        let grants = vec![grant(
+            Principal::User(3),
+            10,
+            ResourceRole::Viewer,
+            GrantEffect::Deny,
+        )];
+        let image = held_resource(11, ResourceKind::Image, Some(9), 10, Visibility::Private);
+        let access = ResourceAccess::new(image, vec![album], grants, Vec::new());
+
+        // Act
+        let view = Authorization::authorize(&caller, &access, Action::View, None);
+
+        // Assert
+        assert!(!view.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-025-F — Security
+    #[test]
+    fn a_grant_on_the_asset_grants_nothing() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let caller = user(3, Role::Standard)?;
+        let grants = vec![grant(
+            Principal::User(3),
+            10,
+            ResourceRole::Viewer,
+            GrantEffect::Allow,
+        )];
+        let access = access(
+            resource(10, ResourceKind::Image, Some(9), Visibility::Public),
+            grants,
+            Vec::new(),
+        );
+
+        // Act
+        let view = Authorization::authorize(&caller, &access, Action::View, None);
+
+        // Assert
+        assert!(!view.is_allowed());
+        Ok(())
+    }
+
+    #[test]
+    fn a_holder_decision_keeps_the_path_without_asset_grant_detail() -> Result<(), Box<dyn Error>> {
+        // Arrange: an allow that names the asset must not be reported as its cause.
+        let caller = user(3, Role::Standard)?;
+        let album = resource(10, ResourceKind::MusicAlbum, Some(9), Visibility::Public);
+        let grants = vec![grant(
+            Principal::User(3),
+            11,
+            ResourceRole::Viewer,
+            GrantEffect::Allow,
+        )];
+        let image = held_resource(11, ResourceKind::Image, Some(9), 10, Visibility::Private);
+        let access = ResourceAccess::new(image, vec![album], grants, Vec::new());
+
+        // Act
+        let decision = Authorization::authorize(&caller, &access, Action::View, None);
+
+        // Assert
+        assert!(decision.is_allowed());
+        assert_eq!(decision.explanation().reason(), Reason::Visibility);
+        assert_eq!(
+            decision.explanation().auth_path(),
+            &[
+                ResourceRef::new(ResourceKind::Image, 11),
+                ResourceRef::new(ResourceKind::MusicAlbum, 10),
+            ]
+        );
+        assert!(decision.explanation().matched().is_empty());
+        assert_eq!(decision.explanation().denied_by(), None);
         Ok(())
     }
 
@@ -706,6 +980,42 @@ mod tests {
         assert_eq!(Action::Delete.as_wire(), "delete");
         assert_eq!(Action::ChangeRole.as_wire(), "change_role");
         assert_eq!(Action::ReplaceCredential.as_wire(), "replace_credential");
+    }
+
+    #[rstest]
+    #[case::audio(ResourceKind::Audio)]
+    #[case::file(ResourceKind::File)]
+    #[case::image(ResourceKind::Image)]
+    #[case::video(ResourceKind::Video)]
+    fn asset_kinds_are_assets(#[case] kind: ResourceKind) {
+        // Act & Assert
+        assert!(kind.is_asset());
+    }
+
+    #[rstest]
+    #[case::album(ResourceKind::MusicAlbum)]
+    #[case::gallery(ResourceKind::Gallery)]
+    #[case::gallery_item(ResourceKind::GalleryItem)]
+    #[case::library(ResourceKind::Library)]
+    #[case::playlist(ResourceKind::MusicPlaylist)]
+    #[case::recording(ResourceKind::MusicRecording)]
+    #[case::upload(ResourceKind::Upload)]
+    #[case::user(ResourceKind::User)]
+    fn other_kinds_are_not_assets(#[case] kind: ResourceKind) {
+        // Act & Assert
+        assert!(!kind.is_asset());
+    }
+
+    #[rstest]
+    #[case::album_member(ResourceRelationKind::AlbumMember, true)]
+    #[case::group_member(ResourceRelationKind::GroupMember, false)]
+    #[case::playlist_entry(ResourceRelationKind::PlaylistEntry, false)]
+    fn containment_is_the_album_member_edge(
+        #[case] kind: ResourceRelationKind,
+        #[case] expected: bool,
+    ) {
+        // Act & Assert
+        assert_eq!(kind.is_containment(), expected);
     }
 
     // proves: SCN-AUTHORIZATION-011-A, SCN-AUTHORIZATION-011-B — Security

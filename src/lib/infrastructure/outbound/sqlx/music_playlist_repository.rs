@@ -197,6 +197,19 @@ impl MusicPlaylistRepository for SqlxMusicPlaylistRepository<'_> {
         if let Some(name) = filter.name.as_deref() {
             push_filter(&mut first, &mut builder, "music_playlist.name = ", name);
         }
+        if let Some(recording_id) = filter.recording_id {
+            if first {
+                builder.push(" WHERE ");
+                first = false;
+            } else {
+                builder.push(" AND ");
+            }
+            builder.push("EXISTS (SELECT 1 FROM music_track AS referenced");
+            builder.push(" WHERE referenced.music_playlist_id = music_playlist.music_playlist_id");
+            builder.push(" AND referenced.music_recording_id = ");
+            builder.push_bind(recording_id);
+            builder.push(")");
+        }
         if let Some(user_id) = filter.user_id {
             push_filter(
                 &mut first,

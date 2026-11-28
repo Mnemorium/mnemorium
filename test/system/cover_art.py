@@ -10,11 +10,11 @@ import json
 import time
 
 import pytest
-from conftest import login, provision, start_instance
-from gallery import image_file, video_file
+from conftest import image_file, login, provision, start_instance, video_file
 from harness import ROOT_ADMIN_USERNAME, Sut
 from labels import TestType, alternate_flow, business_rule, negative, positive, scenario, security
 from mnemorium_client.api.asset import get_file
+from mnemorium_client.api.identity import get_resource_permission
 from mnemorium_client.api.library import (
     get_album,
     get_album_track,
@@ -65,6 +65,7 @@ NEW_PLAYLIST_COVER = 11205
 REPLACEMENT_COVER = 11207
 GALLERY_IMAGE = 11209
 LIBRARY_IMAGE = 11210
+ASSET_GRANT_IMAGE = 11214
 UNKNOWN_IMAGE = 999_999_999
 # A stored file, not an image: the profile's file block (11101-11113) and image block (11201-11213) never overlap, so
 # this identifier names a real file that is not an image row.
@@ -587,3 +588,58 @@ def test_a_cover_needs_a_viewable_image(sut: Sut) -> None:
     )
     assert allowed.status_code == 201, f"the owner's own image refused: {allowed.status_code}"
     assert json.loads(allowed.content)["cover_image_id"] == cover
+
+
+@business_rule
+@scenario("SCN-COVER-ART-003-F")
+@scenario("SCN-COVER-ART-003-G")
+def test_a_library_image_backs_one_catalogue_cover(server: Sut, root_token: str) -> None:
+    """A second catalogue resource refuses the image, which belongs to the Root Admin."""
+    cover = image_id(server, root_token, image_file(server, root_token, "one-referrer.png"))
+    first = post_album.sync_detailed(
+        client=server.client(root_token),
+        body=PostAlbumRequest(music_group_id=11001, name=unique("First Referrer"), cover_image_id=cover),
+    )
+    second = post_album.sync_detailed(
+        client=server.client(root_token),
+        body=PostAlbumRequest(music_group_id=11001, name=unique("Second Referrer"), cover_image_id=cover),
+    )
+    permission = get_resource_permission.sync_detailed("IMAGE", cover, client=server.client(root_token))
+
+    assert first.status_code == 201, f"the first catalogue cover failed: {first.status_code} {first.content!r}"
+    assert second.status_code == 409, f"a second catalogue referrer was accepted: {second.status_code}"
+    refusal(second)
+    assert permission.status_code == 200, f"image permission read failed: {permission.status_code}"
+    assert json.loads(permission.content)["owner_id"] == 0, "a catalogue cover belongs to the Root Admin"
+
+
+@business_rule
+@scenario("SCN-COVER-ART-003-H")
+def test_a_playlist_cover_is_owned_by_the_playlist_owner(server: Sut, seed_token: str) -> None:
+    """A playlist cover belongs to the playlist's owner."""
+    cover = image_id(server, seed_token, image_file(server, seed_token, "owned-playlist-cover.png"))
+    created = post_playlist.sync_detailed(
+        client=server.client(seed_token),
+        body=PostPlaylistRequest(name=unique("Owned Cover"), cover_image_id=cover),
+    )
+    permission = get_resource_permission.sync_detailed("IMAGE", cover, client=server.client(seed_token))
+
+    assert created.status_code == 201, f"playlist creation failed: {created.status_code} {created.content!r}"
+    assert permission.status_code == 200, f"image permission read failed: {permission.status_code}"
+    assert json.loads(permission.content)["owner_id"] == 10000, "a playlist cover belongs to its owner"
+
+
+@security
+@scenario("SCN-COVER-ART-008-C")
+def test_an_asset_grant_does_not_admit_the_cover(server: Sut, seed_token: str) -> None:
+    """A legacy grant naming the image cannot substitute for reading it through its holder."""
+    name = unique("Asset Grant Cover")
+    refused = post_playlist.sync_detailed(
+        client=server.client(seed_token),
+        body=PostPlaylistRequest(name=name, cover_image_id=ASSET_GRANT_IMAGE),
+    )
+    listing = list_playlists.sync_detailed(client=server.client(seed_token), name=name)
+
+    assert refused.status_code == 409, f"an asset grant admitted the cover: {refused.status_code}"
+    refusal(refused)
+    assert json.loads(listing.content)["items"] == []

@@ -21,10 +21,60 @@ VALUES
 ('IMAGE', 9001, 0, NULL, 'PRIVATE'),
 ('IMAGE', 9002, 0, NULL, 'PRIVATE'),
 ('IMAGE', 9003, 0, NULL, 'PRIVATE'),
+('IMAGE', 9004, 0, NULL, 'PRIVATE'),
+('IMAGE', 9005, 0, NULL, 'PRIVATE'),
+('IMAGE', 9006, 0, NULL, 'PRIVATE'),
+('IMAGE', 9007, 0, NULL, 'PRIVATE'),
 ('VIDEO', 9001, 0, NULL, 'PRIVATE'),
 ('VIDEO', 9002, 0, NULL, 'PRIVATE'),
 ('VIDEO', 9003, 0, NULL, 'PRIVATE'),
 ('AUDIO', 9001, 9001, NULL, 'PRIVATE')
+ON CONFLICT DO NOTHING;
+
+-- The catalogue children the create use cases write: the medium, recording,
+-- season and episode that hold their typed assets.
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'MUSIC_MEDIUM' AS kind,
+    9001 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'MUSIC_ALBUM' AND entity_id = 9001
+ON CONFLICT DO NOTHING;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'MUSIC_RECORDING' AS kind,
+    9001 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'MUSIC_MEDIUM' AND entity_id = 9001
+ON CONFLICT DO NOTHING;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'SEASON' AS kind,
+    9001 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'SERIES' AND entity_id = 9001
+ON CONFLICT DO NOTHING;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'EPISODE' AS kind,
+    9001 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'SEASON' AND entity_id = 9001
 ON CONFLICT DO NOTHING;
 
 -- A gallery item hangs from its gallery, whose resource identifier is assigned

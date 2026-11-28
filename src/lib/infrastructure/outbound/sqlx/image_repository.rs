@@ -504,39 +504,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn library_cover_accepts_a_library_image_on_every_owner() -> Result<(), Box<dyn Error>> {
-        // Arrange: image 1 starts unattached.
+    async fn a_library_cover_accepts_one_referrer() -> Result<(), Box<dyn Error>> {
+        // Arrange: image 1 starts unattached and the movie takes it.
         let pool = in_memory_pool().await?;
         seed_media(&pool).await?;
-
-        // Act
         seed_covered_owners(&pool, 1).await?;
 
-        // Assert: every owner stores the image as its cover and the first
-        let covers: Vec<Option<i64>> = vec![
-            sqlx::query_scalar("SELECT cover_image_id FROM movie")
+        // Act: a second catalogue row names the same image.
+        let second = sqlx::query(
+            "INSERT INTO series (
+                series_id, name, plot, country_of_origin, first_air_date, cover_image_id
+             )
+             VALUES (1, 'Show', 'A plot', 'US', '1990-04-08', 1)",
+        )
+        .execute(&pool)
+        .await
+        .map_err(RepositoryError::from);
+
+        // Assert: the movie keeps the image and the second referrer refuses.
+        let cover: Option<i64> =
+            sqlx::query_scalar("SELECT cover_image_id FROM movie WHERE movie_id = 1")
                 .fetch_one(&pool)
-                .await?,
-            sqlx::query_scalar("SELECT cover_image_id FROM series")
-                .fetch_one(&pool)
-                .await?,
-            sqlx::query_scalar("SELECT cover_image_id FROM season")
-                .fetch_one(&pool)
-                .await?,
-            sqlx::query_scalar("SELECT cover_image_id FROM music_album WHERE music_album_id = 1")
-                .fetch_one(&pool)
-                .await?,
-        ];
+                .await?;
         let scope: Option<String> =
             sqlx::query_scalar("SELECT scope FROM image WHERE image_id = 1")
                 .fetch_one(&pool)
                 .await?;
-        assert_eq!(
-            covers,
-            vec![Some(1); 4],
-            "every library owner must store the image as its cover"
-        );
+        assert_eq!(cover, Some(1));
         assert_eq!(scope.as_deref(), Some("LIBRARY"));
+        assert!(matches!(second, Err(RepositoryError::Conflict)));
         Ok(())
     }
 

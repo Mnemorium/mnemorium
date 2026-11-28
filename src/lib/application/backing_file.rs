@@ -105,6 +105,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_placed_file_returns_to_its_uploader_as_an_orphan() -> Result<(), Box<dyn Error>> {
+        // Arrange: the gallery owner owns the placed file resource.
+        let mut unit_of_work = TestUnitOfWork::default();
+        let mut resources = MockResourceRepository::new();
+        resources
+            .expect_reassign_owner()
+            .times(1)
+            .withf(|address, owner, parent| {
+                address.kind() == ResourceKind::File && *owner == Some(4) && parent.is_none()
+            })
+            .returning(|_, _, _| Box::pin(async { Ok(true) }));
+        unit_of_work.resources = resources;
+
+        // Act
+        detach_backing_file(&mut unit_of_work, &file(4)?).await?;
+
+        // Assert: provenance names the uploader, not the gallery owner.
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_missing_file_resource_is_recreated() -> Result<(), Box<dyn Error>> {
         // Arrange: the row survives without a resource.
         let mut unit_of_work = TestUnitOfWork::default();

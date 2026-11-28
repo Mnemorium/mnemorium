@@ -14,14 +14,16 @@ use crate::application::port::{
     ResourcePermission, RevokeShareCommand, RevokeShareUseCase, ShareResourceCommand,
     ShareResourceUseCase,
 };
+use crate::application::{OwnerScope, prune_playlists_for};
 use crate::domain::NumericID;
 use crate::domain::model::{
     Action, ChildKind, Grant, GrantEffect, Principal, ResourceAccess, ResourceKind, ResourceRef,
     ResourceRole, User,
 };
 use crate::domain::port::{
-    GrantFilter, GrantRepository as _, IdentityUnitOfWork, ResourceFilter, ResourceRepository as _,
-    UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
+    GrantFilter, GrantRepository as _, IdentityUnitOfWork, LibraryUnitOfWork, ResourceFilter,
+    ResourceRepository as _, UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _,
+    UserUnitOfWork,
 };
 use crate::domain::service::AuthorizationEngine;
 
@@ -236,7 +238,7 @@ impl<F: UnitOfWorkFactory> PutResourcePermission<F> {
 impl<F> PutResourcePermissionUseCase for PutResourcePermission<F>
 where
     F: UnitOfWorkFactory,
-    F::Uow: IdentityUnitOfWork + UserUnitOfWork,
+    F::Uow: IdentityUnitOfWork + LibraryUnitOfWork + UserUnitOfWork,
 {
     fn execute<'future>(
         &'future self,
@@ -262,7 +264,17 @@ where
                 )
                 .await?;
                 let resource = access.resource();
-                let grants = build_grants(resource.resource_id(), &command.grants)?;
+                let previous_visibility = resource.visibility();
+                let owners = command
+                    .grants
+                    .iter()
+                    .filter_map(|request| match request.principal {
+                        Principal::User(id) => Some(id),
+                        Principal::Role(_) | Principal::Root => None,
+                    })
+                    .collect::<Vec<_>>();
+                let grants =
+                    build_grants(resource.kind(), resource.resource_id(), &command.grants)?;
                 require_known_principals(&mut unit_of_work, &grants).await?;
 
                 let saved = unit_of_work
@@ -270,6 +282,16 @@ where
                     .save(resource.with_visibility(command.visibility), &grants)
                     .await
                     .map_err(|error| PermissionError::Unknown(error.into()))?;
+
+                let scope = if previous_visibility == command.visibility {
+                    OwnerScope::Users(owners)
+                } else {
+                    OwnerScope::All
+                };
+                prune_playlists_for(&mut unit_of_work, scope)
+                    .await
+                    .map_err(|error| PermissionError::Unknown(anyhow::Error::new(error)))?;
+
                 let stored = stored_grants(&mut unit_of_work, saved.resource_id()).await?;
 
                 Ok(ResourcePermission {
@@ -314,7 +336,7 @@ impl<F: UnitOfWorkFactory> RevokeShare<F> {
 impl<F> RevokeShareUseCase for RevokeShare<F>
 where
     F: UnitOfWorkFactory,
-    F::Uow: IdentityUnitOfWork + UserUnitOfWork,
+    F::Uow: IdentityUnitOfWork + LibraryUnitOfWork + UserUnitOfWork,
 {
     fn execute<'future>(
         &'future self,
@@ -332,6 +354,20 @@ where
                 let caller = load_caller(&mut unit_of_work, command.caller_id).await?;
                 let access = load_resource(&mut unit_of_work, &caller, command.address).await?;
                 require_sharing(&mut unit_of_work, &caller, command.address).await?;
+                let target = unit_of_work
+                    .grants()
+                    .search(&GrantFilter {
+                        resource_id: Some(access.resource().resource_id()),
+                        ..GrantFilter::default()
+                    })
+                    .await
+                    .map_err(|error| PermissionError::Unknown(error.into()))?
+                    .into_iter()
+                    .find(|grant| grant.id() == command.grant_id)
+                    .and_then(|grant| match grant.principal() {
+                        Principal::User(id) => Some(id),
+                        Principal::Role(_) | Principal::Root => None,
+                    });
                 let removed = unit_of_work
                     .grants()
                     .delete(command.grant_id, access.resource().resource_id())
@@ -339,6 +375,11 @@ where
                     .map_err(|error| PermissionError::Unknown(error.into()))?;
                 if !removed {
                     return Err(PermissionError::NotFound);
+                }
+                if let Some(user_id) = target {
+                    prune_playlists_for(&mut unit_of_work, OwnerScope::User(user_id))
+                        .await
+                        .map_err(|error| PermissionError::Unknown(anyhow::Error::new(error)))?;
                 }
                 Ok(())
             }
@@ -404,7 +445,8 @@ where
                 if !matches!(command.principal, Principal::User(_)) {
                     return Err(PermissionError::Invalid("principal_not_storable"));
                 }
-                let grant = Grant::try_new(
+                let grant = Grant::try_new_on(
+                    access.resource().kind(),
                     command.principal,
                     access.resource().resource_id(),
                     command.role,
@@ -548,6 +590,7 @@ where
 }
 
 fn build_grants(
+    resource_kind: ResourceKind,
     resource_id: NumericID,
     requests: &[GrantRequest],
 ) -> Result<Vec<Grant>, PermissionError> {
@@ -572,7 +615,8 @@ fn build_grants(
             return Err(PermissionError::Invalid("principal_not_storable"));
         }
         grants.push(
-            Grant::try_new(
+            Grant::try_new_on(
+                resource_kind,
                 request.principal,
                 resource_id,
                 request.role,
@@ -627,7 +671,8 @@ mod tests {
     };
     use crate::domain::model::{GrantEffect, Resource, ResourceAccess, Role, Visibility};
     use crate::domain::port::{
-        MockGrantRepository, MockResourceRepository, MockUserRepository, RepositoryError,
+        MockGrantRepository, MockMusicPlaylistRepository, MockResourceRepository,
+        MockUserRepository, RepositoryError,
     };
     use crate::test_helpers::*;
 
@@ -1135,6 +1180,13 @@ mod tests {
                 });
                 users
             })(vec![(5, Role::Standard), (9, Role::Standard)]),
+            music_playlists: (move || -> MockMusicPlaylistRepository {
+                let mut playlists = MockMusicPlaylistRepository::new();
+                playlists
+                    .expect_search()
+                    .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                playlists
+            })(),
             ..TestUnitOfWork::default()
         };
         let use_case = Replace::new(Arc::new(TestFactory::new(unit_of_work)));
@@ -1845,5 +1897,81 @@ mod tests {
         // Assert
         assert!(matches!(result, Err(PermissionError::Forbidden)));
         Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-034-F — Security
+    #[tokio::test]
+    async fn an_asset_resource_cannot_be_shared() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let unit_of_work = TestUnitOfWork {
+            resources: (move |bundle: ResourceAccess| -> MockResourceRepository {
+                let mut resources = MockResourceRepository::new();
+                resources.expect_search().returning(move |_, _| {
+                    let found = bundle.clone();
+                    Box::pin(async move { Ok(vec![found]) })
+                });
+                resources
+            })(access(
+                ResourceKind::Image,
+                Some(5),
+                Visibility::Private,
+                Vec::new(),
+            )),
+            users: (move |entries: Vec<(NumericID, Role)>| -> MockUserRepository {
+                let mut users = MockUserRepository::new();
+                users.expect_search().returning(move |filter| {
+                    let found = filter.id.and_then(|id| {
+                        entries
+                            .iter()
+                            .find(|entry| entry.0 == id)
+                            .and_then(|entry| {
+                                User::try_new(entry.0, "user".to_owned(), None, entry.0, entry.1)
+                                    .ok()
+                            })
+                    });
+                    Box::pin(async move { Ok(found.into_iter().collect()) })
+                });
+                users
+            })(vec![(5, Role::Standard), (9, Role::Standard)]),
+            ..TestUnitOfWork::default()
+        };
+        let use_case = Share::new(Arc::new(TestFactory::new(unit_of_work)));
+        let command = ShareResourceCommand {
+            address: ResourceRef::new(ResourceKind::Image, 10),
+            caller_id: 5,
+            principal: Principal::User(9),
+            role: ResourceRole::Viewer,
+        };
+
+        // Act
+        let result = use_case.execute(command).await;
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(PermissionError::Invalid("grant_not_storable"))
+        ));
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-034-F — Security
+    #[tokio::test]
+    async fn an_asset_resource_cannot_be_granted() {
+        // Arrange
+        let request = GrantRequest {
+            child_kind: ChildKind::All,
+            effect: GrantEffect::Allow,
+            principal: Principal::User(9),
+            role: ResourceRole::Viewer,
+        };
+
+        // Act
+        let result = build_grants(ResourceKind::Image, 10, &[request]);
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(PermissionError::Invalid("grant_not_storable"))
+        ));
     }
 }

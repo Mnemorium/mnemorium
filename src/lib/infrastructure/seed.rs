@@ -123,7 +123,317 @@ pub(crate) async fn apply(
         SeedProfile::System => seed_system(pool, pepper, library_root).await?,
     }
 
+    place_seeded_assets(pool).await?;
+
     info!(profile = ?selected, "test seed data applied");
+    Ok(())
+}
+
+async fn place_seeded_assets(pool: &SqlitePool) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = (
+                 SELECT parent.resource_id
+                 FROM gallery_item
+                 INNER JOIN resource AS parent
+                     ON
+                         parent.kind = 'GALLERY_ITEM'
+                         AND parent.entity_id = gallery_item.gallery_item_id
+                 WHERE gallery_item.image_id = resource.entity_id
+             ),
+             owner_id = (
+                 SELECT gallery.user_id
+                 FROM gallery_item
+                 INNER JOIN gallery
+                     ON gallery.gallery_id = gallery_item.gallery_id
+                 WHERE gallery_item.image_id = resource.entity_id
+             )
+         WHERE
+             kind = 'IMAGE'
+             AND auth_parent_id IS NULL
+             AND EXISTS (
+                 SELECT 1 FROM gallery_item
+                 WHERE gallery_item.image_id = resource.entity_id
+             )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = (
+                 SELECT parent.resource_id
+                 FROM gallery_item
+                 INNER JOIN resource AS parent
+                     ON
+                         parent.kind = 'GALLERY_ITEM'
+                         AND parent.entity_id = gallery_item.gallery_item_id
+                 WHERE gallery_item.video_id = resource.entity_id
+             ),
+             owner_id = (
+                 SELECT gallery.user_id
+                 FROM gallery_item
+                 INNER JOIN gallery
+                     ON gallery.gallery_id = gallery_item.gallery_id
+                 WHERE gallery_item.video_id = resource.entity_id
+             )
+         WHERE
+             kind = 'VIDEO'
+             AND auth_parent_id IS NULL
+             AND EXISTS (
+                 SELECT 1 FROM gallery_item
+                 WHERE gallery_item.video_id = resource.entity_id
+             )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = (
+                 SELECT parent.resource_id
+                 FROM music_playlist
+                 INNER JOIN resource AS parent
+                     ON
+                         parent.kind = 'MUSIC_PLAYLIST'
+                         AND parent.entity_id = music_playlist.music_playlist_id
+                 WHERE music_playlist.cover_image_id = resource.entity_id
+             ),
+             owner_id = (
+                 SELECT music_playlist.user_id
+                 FROM music_playlist
+                 WHERE music_playlist.cover_image_id = resource.entity_id
+             )
+         WHERE
+             kind = 'IMAGE'
+             AND auth_parent_id IS NULL
+             AND EXISTS (
+                 SELECT 1 FROM music_playlist
+                 WHERE music_playlist.cover_image_id = resource.entity_id
+             )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = COALESCE(
+                 (
+                     SELECT parent.resource_id
+                     FROM movie
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'MOVIE'
+                             AND parent.entity_id = movie.movie_id
+                     WHERE movie.cover_image_id = resource.entity_id
+                 ),
+                 (
+                     SELECT parent.resource_id
+                     FROM series
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'SERIES'
+                             AND parent.entity_id = series.series_id
+                     WHERE series.cover_image_id = resource.entity_id
+                 ),
+                 (
+                     SELECT parent.resource_id
+                     FROM season
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'SEASON'
+                             AND parent.entity_id = season.season_id
+                     WHERE season.cover_image_id = resource.entity_id
+                 ),
+                 (
+                     SELECT parent.resource_id
+                     FROM music_album
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'MUSIC_ALBUM'
+                             AND parent.entity_id = music_album.music_album_id
+                     WHERE music_album.cover_image_id = resource.entity_id
+                 ),
+                 (
+                     SELECT parent.resource_id
+                     FROM music_group
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'MUSIC_GROUP'
+                             AND parent.entity_id = music_group.music_group_id
+                     WHERE music_group.cover_image_id = resource.entity_id
+                 )
+             ),
+             owner_id = (SELECT user_id FROM user WHERE user_id = 0)
+         WHERE
+             kind = 'IMAGE'
+             AND auth_parent_id IS NULL
+             AND (
+                 EXISTS (
+                     SELECT 1 FROM movie
+                     WHERE movie.cover_image_id = resource.entity_id
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM series
+                     WHERE series.cover_image_id = resource.entity_id
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM season
+                     WHERE season.cover_image_id = resource.entity_id
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM music_album
+                     WHERE music_album.cover_image_id = resource.entity_id
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM music_group
+                     WHERE music_group.cover_image_id = resource.entity_id
+                 )
+             )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = COALESCE(
+                 (
+                     SELECT parent.resource_id
+                     FROM movie
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'MOVIE'
+                             AND parent.entity_id = movie.movie_id
+                     WHERE movie.video_id = resource.entity_id
+                 ),
+                 (
+                     SELECT parent.resource_id
+                     FROM episode
+                     INNER JOIN resource AS parent
+                         ON
+                             parent.kind = 'EPISODE'
+                             AND parent.entity_id = episode.episode_id
+                     WHERE episode.video_id = resource.entity_id
+                 )
+             ),
+             owner_id = (SELECT user_id FROM user WHERE user_id = 0)
+         WHERE
+             kind = 'VIDEO'
+             AND auth_parent_id IS NULL
+             AND (
+                 EXISTS (
+                     SELECT 1 FROM movie
+                     WHERE movie.video_id = resource.entity_id
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM episode
+                     WHERE episode.video_id = resource.entity_id
+                 )
+             )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = (
+                 SELECT parent.resource_id
+                 FROM music_recording
+                 INNER JOIN resource AS parent
+                     ON
+                         parent.kind = 'MUSIC_RECORDING'
+                         AND parent.entity_id = music_recording.music_recording_id
+                 WHERE music_recording.audio_id = resource.entity_id
+             ),
+             owner_id = (SELECT user_id FROM user WHERE user_id = 0)
+         WHERE
+             kind = 'AUDIO'
+             AND auth_parent_id IS NULL
+             AND EXISTS (
+                 SELECT 1 FROM music_recording
+                 WHERE music_recording.audio_id = resource.entity_id
+             )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE resource
+         SET
+             auth_parent_id = (
+                 SELECT typed.resource_id
+                 FROM resource AS typed
+                 WHERE
+                     typed.kind = 'IMAGE'
+                     AND EXISTS (
+                         SELECT 1 FROM image
+                         WHERE
+                             image.image_id = typed.entity_id
+                             AND image.file_id = resource.entity_id
+                     )
+                 UNION ALL
+                 SELECT typed.resource_id
+                 FROM resource AS typed
+                 WHERE
+                     typed.kind = 'VIDEO'
+                     AND EXISTS (
+                         SELECT 1 FROM video
+                         WHERE
+                             video.video_id = typed.entity_id
+                             AND video.file_id = resource.entity_id
+                     )
+                 UNION ALL
+                 SELECT typed.resource_id
+                 FROM resource AS typed
+                 WHERE
+                     typed.kind = 'AUDIO'
+                     AND EXISTS (
+                         SELECT 1 FROM audio
+                         WHERE
+                             audio.audio_id = typed.entity_id
+                             AND audio.file_id = resource.entity_id
+                     )
+                 LIMIT 1
+             ),
+             owner_id = (
+                 SELECT typed.owner_id
+                 FROM resource AS typed
+                 WHERE
+                     typed.kind = 'IMAGE'
+                     AND EXISTS (
+                         SELECT 1 FROM image
+                         WHERE
+                             image.image_id = typed.entity_id
+                             AND image.file_id = resource.entity_id
+                     )
+                 UNION ALL
+                 SELECT typed.owner_id
+                 FROM resource AS typed
+                 WHERE
+                     typed.kind = 'VIDEO'
+                     AND EXISTS (
+                         SELECT 1 FROM video
+                         WHERE
+                             video.video_id = typed.entity_id
+                             AND video.file_id = resource.entity_id
+                     )
+                 UNION ALL
+                 SELECT typed.owner_id
+                 FROM resource AS typed
+                 WHERE
+                     typed.kind = 'AUDIO'
+                     AND EXISTS (
+                         SELECT 1 FROM audio
+                         WHERE
+                             audio.audio_id = typed.entity_id
+                             AND audio.file_id = resource.entity_id
+                     )
+                 LIMIT 1
+             )
+         WHERE kind = 'FILE' AND auth_parent_id IS NULL",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 //! The `GetPlaylistTrack` use case.
 
 use crate::application::authorization::authorize;
+use crate::application::readable_view;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
 use std::pin::Pin;
@@ -87,7 +88,10 @@ where
                 .await
                 .map_err(|_| GetPlaylistTrackError::NoSuchPlaylist)?;
 
-                let track = playlist
+                let visible = readable_view(&mut unit_of_work, &caller, playlist)
+                    .await
+                    .map_err(|error| GetPlaylistTrackError::Unknown(anyhow::Error::new(error)))?;
+                let track = visible
                     .tracks()
                     .iter()
                     .find(|track| track.index().playlist_index() == Some(command.track_index()))

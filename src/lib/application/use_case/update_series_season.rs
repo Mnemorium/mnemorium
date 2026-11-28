@@ -1,7 +1,9 @@
 //! The `UpdateSeriesSeason` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::{FieldUpdate, cover_is_viewable};
+use crate::application::{
+    CoverAttachError, FieldUpdate, attach_cover, cover_is_viewable, ensure_holder,
+};
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
 use std::pin::Pin;
@@ -140,6 +142,33 @@ where
                     })?
                     .ok_or(UpdateSeriesSeasonError::NoSuchSeason)?;
 
+                let season_id = unit_of_work
+                    .series()
+                    .season_id(series.id(), command.season_index())
+                    .await
+                    .map_err(|error| UpdateSeriesSeasonError::Unknown(error.into()))?
+                    .ok_or(UpdateSeriesSeasonError::NoSuchSeason)?;
+                let address = ResourceRef::new(ResourceKind::Season, season_id);
+                ensure_holder(
+                    &mut unit_of_work,
+                    &caller,
+                    address,
+                    ResourceRef::new(ResourceKind::Series, series.id()),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => UpdateSeriesSeasonError::Conflict,
+                    CoverAttachError::Unknown(source) => UpdateSeriesSeasonError::Unknown(source),
+                })?;
+                attach_cover(&mut unit_of_work, &caller, address, Some(0), cover_image_id)
+                    .await
+                    .map_err(|error| match error {
+                        CoverAttachError::Conflict => UpdateSeriesSeasonError::Conflict,
+                        CoverAttachError::Unknown(source) => {
+                            UpdateSeriesSeasonError::Unknown(source)
+                        }
+                    })?;
+
                 Ok(UpdateSeriesSeasonResponse::new(stored))
             }
             .await;
@@ -223,6 +252,9 @@ mod tests {
             Ok(())
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -259,6 +291,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -379,6 +414,9 @@ mod tests {
             Ok(())
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -404,6 +442,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -524,6 +565,9 @@ mod tests {
             Ok(())
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -540,6 +584,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -660,6 +707,9 @@ mod tests {
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
         series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
+        series
             .expect_search()
             .times(1)
             .returning(|_| Box::pin(async { Ok(Vec::new()) }));
@@ -668,6 +718,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -785,6 +838,9 @@ mod tests {
             Ok(())
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -805,6 +861,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -925,6 +984,9 @@ mod tests {
             Ok(())
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -945,6 +1007,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(

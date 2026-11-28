@@ -85,3 +85,36 @@ VALUES
 (14204, 'audio-read.wav', 100.0, 'pcm_s16le', 44100.0, 16, NULL, 14104),
 (14205, 'audio-wide.wav', 100.0, 'pcm_s64le', 44100.0, NULL, NULL, 14105),
 (14206, 'audio-empty.wav', NULL, 'pcm_s16le', 44100.0, 16, NULL, 14106);
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'AUDIO' AS kind,
+    audio_id AS entity_id,
+    10000 AS owner_id,
+    NULL AS auth_parent_id,
+    'PRIVATE' AS visibility
+FROM audio
+WHERE audio_id BETWEEN 14201 AND 14206;
+
+-- The representation's read target is held by a public album, so any caller
+-- that may view the album reaches it through the holder chain.
+INSERT INTO music_recording (music_recording_id, name, isrc_code, audio_id)
+VALUES (14001, 'audio-read.wav', NULL, 14204);
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'MUSIC_RECORDING' AS kind,
+    14001 AS entity_id,
+    NULL AS owner_id,
+    medium.resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource AS medium
+WHERE medium.kind = 'MUSIC_MEDIUM' AND medium.entity_id = 11005;
+
+INSERT INTO music_track (
+    track_index,
+    music_playlist_id,
+    music_medium_id,
+    music_recording_id
+)
+VALUES (2, NULL, 11005, 14001);

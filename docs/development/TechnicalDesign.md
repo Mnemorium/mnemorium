@@ -1986,6 +1986,7 @@ the flows the system suite covers come from the critical exception paths in [Use
 | `TEST-060` | Logging test       | A test that asserts on emitted log output is annotated `#[traced_test]` from `tracing-test` and matches through `logs_contain`/`logs_assert`; it installs no subscriber of its own — no `tracing::subscriber::set_default`, no `MakeWriter`/capture writer and no `capture_logs`/`captured_logs` helper.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | [§ Logging test](#logging-test)              | `check_test_060` |
 | `TEST-061` | Test tooling       | No Allure usage remains: no `allure` import, no `allure.*` decorator, no `#[allure_test]`, no `allure-cargotest` or `allure-pytest` dependency and no `ALLURE_RESULTS_DIR` toggle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | [§ System test](#system-test)                | `check_test_061` |
 | `TEST-062` | System test        | Every `test/system/*.py` case carries at least one `@scenario("SCN-…")` with a well-formed identifier; a declared type is a member of the closed eight-value set, and at most one case-level type decorator names a member of that set beside it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | [§ System test](#system-test)                | `check_test_062` |
+| `TEST-063` | System test        | A `test/system/*.py` feature-area module imports shared code only from `conftest.py`, the harness (`harness`, `labels` on pytest's `test/util` path), the generated client, the standard library or a third-party package — never from another `test/system/*.py` feature-area module. A helper two feature-area modules need moves into `conftest.py` or the harness.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | [§ System test](#system-test)                | `check_test_063` |
 
 ---
 
@@ -2147,16 +2148,18 @@ sits directly under `test/system/` — `api.py`, `audio.py`, `authentication.py`
 `cover_art.py`, `download.py`, `file.py`, `gallery.py`, `image.py`, `logging_events.py`, `media_ingest.py`,
 `metadata_enrichment.py`, `movies.py`, `music.py`, `series.py`, `state.py`, `upload.py`, `user.py` and `video.py`.
 `test/system/conftest.py` collects those unprefixed modules because the global `python_files` patterns match none of
-them. Each case asserts only what an operator can observe: the HTTP response, standard output, the log sink and the
-working directory. The worker's shared instance boots the `system` seed profile, so one browsable catalogue serves every
-case of that worker; an own container stays unseeded unless the case names a profile. A log-sink assertion treats the
-sink as a collection: it snapshots what the sink holds, acts, then filters the added records on a value the case owns.
-No system case reads the datastore: a stored record is read over HTTP at its exact path, a typed row through the item's
-own link, and staging and content bytes through the working directory. `authorization.py` is the primary proof of the
-authorization engine — grant algebra, decision order, visibility, explanation, the permission API and denial semantics —
-and each capability suite proves its own bindings: the resource parent, the default creation grant and the action its
-operations require. Every case runs on the shared instance, provisioning fresh accounts it owns and restoring any shared
-deny before it ends.
+them. The feature-area modules are independent: a module imports shared code only from `conftest.py` or the harness on
+pytest's `test/util` path (`harness`, `labels`), never from another feature-area module; a helper two modules need moves
+into that shared surface, and `script/rule_enforcer.sh check TEST-063` rejects a sibling import. Each case asserts only
+what an operator can observe: the HTTP response, standard output, the log sink and the working directory. The worker's
+shared instance boots the `system` seed profile, so one browsable catalogue serves every case of that worker; an own
+container stays unseeded unless the case names a profile. A log-sink assertion treats the sink as a collection: it
+snapshots what the sink holds, acts, then filters the added records on a value the case owns. No system case reads the
+datastore: a stored record is read over HTTP at its exact path, a typed row through the item's own link, and staging and
+content bytes through the working directory. `authorization.py` is the primary proof of the authorization engine — grant
+algebra, decision order, visibility, explanation, the permission API and denial semantics — and each capability suite
+proves its own bindings: the resource parent, the default creation grant and the action its operations require. Every
+case runs on the shared instance, provisioning fresh accounts it owns and restoring any shared deny before it ends.
 
 Configuration has no suite of its own: resolution is proved here on cheap probes rather than on every setting, so
 `configuration.py` proves the layer order and the file's lifecycle, and `upload.py` proves the `asset.upload.*` effects,

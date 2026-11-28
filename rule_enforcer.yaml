@@ -104,6 +104,14 @@ rules:
     module_scoped_helper_roots:
       - src/lib/infrastructure/outbound/sqlx.rs
 
+  TEST-063:
+    # The only `test/system/` sibling a feature-area module may import: the
+    # suite's conftest. `harness` and `labels` live on pytest's `test/util`
+    # path and the typed client under `test/generated`, so neither resolves to
+    # a `test/system/` file.
+    allowed_modules:
+      - conftest
+
   STY-RUST-118:
     # The root keys a HAL payload struct's business data must not be nested
     # under. `_embedded` is HAL's own nesting key and is governed by

@@ -3,7 +3,7 @@
 use crate::domain::model::{Action, ChildKind, ResourceKind, ResourceRef};
 
 use crate::application::authorization::authorize;
-use crate::application::cover_is_viewable;
+use crate::application::{CoverAttachError, attach_cover, cover_is_viewable, ensure_holder};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -126,6 +126,37 @@ where
                     })?
                     .ok_or(PutSeriesSeasonError::NoSuchSeries)?;
 
+                let season_id = unit_of_work
+                    .series()
+                    .season_id(series.id(), command.season_index())
+                    .await
+                    .map_err(|error| PutSeriesSeasonError::Unknown(error.into()))?
+                    .ok_or(PutSeriesSeasonError::NoSuchSeries)?;
+                let address = ResourceRef::new(ResourceKind::Season, season_id);
+                ensure_holder(
+                    &mut unit_of_work,
+                    &caller,
+                    address,
+                    ResourceRef::new(ResourceKind::Series, series.id()),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => PutSeriesSeasonError::Conflict,
+                    CoverAttachError::Unknown(source) => PutSeriesSeasonError::Unknown(source),
+                })?;
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    address,
+                    Some(0),
+                    command.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => PutSeriesSeasonError::Conflict,
+                    CoverAttachError::Unknown(source) => PutSeriesSeasonError::Unknown(source),
+                })?;
+
                 Ok(PutSeriesSeasonResponse::new(stored, !existed))
             }
             .await;
@@ -201,6 +232,9 @@ mod tests {
         })(&mut users, 1)?;
         let stored = sample_series(7, Vec::new())?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -233,6 +267,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -348,6 +385,9 @@ mod tests {
         })(&mut users, 1)?;
         let stored = sample_series(7, vec![sample_season(1, vec![sample_episode(1, 20)?])])?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -372,6 +412,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -488,6 +531,9 @@ mod tests {
         })(&mut users, 1)?;
         let mut series = MockSeriesRepository::new();
         series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
+        series
             .expect_search()
             .times(1)
             .returning(|_| Box::pin(async { Ok(Vec::new()) }));
@@ -496,6 +542,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -608,6 +657,9 @@ mod tests {
         })(&mut users, 1)?;
         let stored = sample_series(7, Vec::new())?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -628,6 +680,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -738,6 +793,9 @@ mod tests {
         })(&mut users, 1)?;
         let stored = sample_series(7, Vec::new())?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -758,6 +816,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(
@@ -870,6 +931,9 @@ mod tests {
         })(&mut users, 1)?;
         let stored = sample_series(7, vec![sample_season(1, Vec::new())])?;
         let mut series = MockSeriesRepository::new();
+        series
+            .expect_season_id()
+            .returning(|_, _| Box::pin(async { Ok(Some(40)) }));
         (move |series: &mut MockSeriesRepository, stored: Series| {
             let series_id = stored.id();
             series
@@ -895,6 +959,9 @@ mod tests {
             (move || -> crate::domain::port::MockResourceRepository {
                 let mut resources = (move || -> crate::domain::port::MockResourceRepository {
                     let mut resources = crate::domain::port::MockResourceRepository::new();
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources.expect_search().returning(|filter, caller| {
                         let user_id = caller.id();
                         let resource = crate::domain::model::Resource::from_stored(

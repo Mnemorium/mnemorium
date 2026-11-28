@@ -1,6 +1,7 @@
 //! The `PutAlbumTrack` use case.
 
 use crate::application::authorization::authorize;
+use crate::application::{OwnerScope, prune_playlists_for};
 use crate::domain::model::{ChildKind, ResourceKind, ResourceRef};
 use std::future::Future;
 use std::pin::Pin;
@@ -12,8 +13,8 @@ use crate::application::port::{
 use crate::domain::model::{Action, MusicMedium, MusicRecording, TrackIndex};
 use crate::domain::port::{
     IdentityUnitOfWork, LibraryUnitOfWork, MusicAlbumFilter, MusicAlbumRepository as _,
-    MusicRecordingFilter, RepositoryError, UnitOfWork as _, UnitOfWorkFactory, UserFilter,
-    UserRepository as _, UserUnitOfWork,
+    MusicPlaylistFilter, MusicPlaylistRepository as _, MusicRecordingFilter, RepositoryError,
+    UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
 };
 
 pub(crate) struct PutAlbumTrack<F> {
@@ -166,6 +167,21 @@ where
                     })?
                     .ok_or(PutAlbumTrackError::NoSuchMedium)?;
 
+                let owners = unit_of_work
+                    .music_playlists()
+                    .search(&MusicPlaylistFilter {
+                        recording_id: Some(command.recording_id()),
+                        ..MusicPlaylistFilter::default()
+                    })
+                    .await
+                    .map_err(|error| PutAlbumTrackError::Unknown(error.into()))?
+                    .into_iter()
+                    .map(|playlist| playlist.user_id())
+                    .collect::<Vec<_>>();
+                prune_playlists_for(&mut unit_of_work, OwnerScope::Users(owners))
+                    .await
+                    .map_err(|error| PutAlbumTrackError::Unknown(anyhow::Error::new(error)))?;
+
                 let stored = unit_of_work
                     .music_albums()
                     .search(&MusicAlbumFilter {
@@ -213,7 +229,9 @@ mod tests {
         MediumIndex, MusicAlbum, MusicMedium, MusicRecording, Role, TrackIndex, User,
     };
 
-    use crate::domain::port::{MockMusicAlbumRepository, MockUserRepository};
+    use crate::domain::port::{
+        MockMusicAlbumRepository, MockMusicPlaylistRepository, MockUserRepository,
+    };
 
     use crate::test_helpers::*;
     use std::error::Error;
@@ -321,6 +339,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -394,6 +422,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -465,6 +503,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -516,6 +564,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -572,6 +630,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -622,6 +690,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -672,6 +750,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };
@@ -726,6 +814,16 @@ mod tests {
               -> GalleryFactoryHarness {
             let unit_of_work = TestUnitOfWork {
                 music_albums: albums,
+                music_playlists: {
+                    let mut playlists = MockMusicPlaylistRepository::new();
+                    playlists
+                        .expect_search()
+                        .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                    playlists
+                        .expect_save()
+                        .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                    playlists
+                },
                 users,
                 ..TestUnitOfWork::default()
             };

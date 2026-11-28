@@ -7,12 +7,13 @@ from conftest import (
     SEED_MEDIA_DIRECTORY,
     add_to_gallery,
     create_gallery,
+    image_file,
     provision,
     upload,
 )
 from harness import Sut
 from labels import TestType, business_rule, scenario, security
-from mnemorium_client.api.asset import get_file, get_file_content
+from mnemorium_client.api.asset import get_file, get_file_content, get_image, list_files
 from mnemorium_client.api.identity import (
     delete_permission_share,
     get_permission_summary,
@@ -30,6 +31,7 @@ from mnemorium_client.api.library import (
     list_movies,
     patch_movie,
     patch_playlist,
+    post_album,
     post_gallery,
     post_gallery_item,
     post_playlist,
@@ -47,6 +49,7 @@ from mnemorium_client.models import (
     PatchMovieRequest,
     PatchPlaylistRequest,
     PatchUserRequest,
+    PostAlbumRequest,
     PostGalleryItemRequest,
     PostGalleryRequest,
     PostPlaylistRequest,
@@ -940,7 +943,7 @@ def test_a_role_change_needs_both_actions(server: Sut, root_token: str) -> None:
 @security
 @scenario("SCN-AUTHORIZATION-017-A")
 def test_the_root_administers_another_callers_private_gallery(server: Sut, root_token: str) -> None:
-    """The Root Admin reads, appends media to and deletes another caller's private gallery."""
+    """The Root Admin reads and deletes another caller's private gallery, but does not adopt its upload."""
     _, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
     gallery = create_gallery(server, alice, "holiday")
     file = upload(server, alice, "cover.png", (SEED_MEDIA_DIRECTORY / "file-linked.png").read_bytes())
@@ -955,7 +958,7 @@ def test_the_root_administers_another_callers_private_gallery(server: Sut, root_
 
     assert read.status_code == 200
     assert json.loads(read.content)["is_public"] is False
-    assert added.status_code == 201
+    assert added.status_code == 422, "another caller's upload is not adoptable, even by the root"
     assert removed.status_code == 204
     assert get_gallery.sync_detailed(gallery["id"], client=server.client(alice)).status_code == 404
 
@@ -1085,3 +1088,115 @@ def test_a_hidden_resource_is_concealed(server: Sut, root_token: str) -> None:
     assert write.status_code == 404, "a denied film must be concealed from a write"
     assert restored.status_code == 200
     assert concealed.status_code == 404, "another user's private file must be concealed"
+
+
+def _covered_album(server: Sut, token: str) -> tuple[dict, int, dict]:
+    """Create an album with a fresh cover and return it, the image and its file."""
+    file = image_file(server, token, "covered-album.png")
+    image = get_image.sync_detailed(_image_id(server, token, file), client=server.client(token))
+    assert image.status_code == 200, f"image read failed: {image.status_code} {image.content!r}"
+    image_body = json.loads(image.content)
+    response = post_album.sync_detailed(
+        client=server.client(token),
+        body=PostAlbumRequest(
+            music_group_id=SEEDED_GROUP,
+            name=f"Covered Album {next(_ACCOUNTS)}",
+            cover_image_id=image_body["id"],
+        ),
+    )
+    assert response.status_code == 201, f"album creation failed: {response.status_code} {response.content!r}"
+    return json.loads(response.content), image_body["id"], file
+
+
+def _image_id(server: Sut, token: str, file: dict) -> int:
+    """Resolve the typed image a file representation names."""
+    response = server.follow(file, "image", token=token)
+    assert response.status_code == 200, f"image link failed: {response.status_code} {response.text!r}"
+    return int(response.json()["id"])
+
+
+@security
+@scenario("SCN-AUTHORIZATION-034-F")
+def test_an_asset_resource_cannot_be_granted(server: Sut, root_token: str) -> None:
+    """Naming an image in a grant is refused with 422 and stores nothing."""
+    _alice_id, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
+    bob_id, _bob = provision(server, root_token, f"azbobby{next(_ACCOUNTS)}")
+    file = image_file(server, alice, "asset-grant.png")
+    image = _image_id(server, alice, file)
+
+    replaced = put_resource_permission.sync_detailed(
+        "IMAGE",
+        image,
+        client=server.client(root_token),
+        body=PutPermissionRequest(visibility=PRIVATE, grants=[_grant(bob_id, VIEWER)]),
+    )
+    shared = post_permission_share.sync_detailed(
+        "IMAGE",
+        image,
+        client=server.client(root_token),
+        body=ShareRequest(principal=_user(bob_id), role=ShareRoleWire.VIEWER),
+    )
+    stored = get_resource_permission.sync_detailed("IMAGE", image, client=server.client(root_token))
+
+    assert replaced.status_code == 422, f"asset grant must be refused: {replaced.status_code} {replaced.content!r}"
+    assert shared.status_code == 422, f"asset share must be refused: {shared.status_code} {shared.content!r}"
+    assert stored.status_code == 200
+    assert json.loads(stored.content)["grants"] == []
+
+
+@security
+@scenario("SCN-AUTHORIZATION-025-E")
+@scenario("SCN-FILE-004-D")
+def test_a_cover_file_follows_its_album(server: Sut, root_token: str) -> None:
+    """A deny on the album conceals its artwork file and content, and a grant reveals them."""
+    alice_id, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
+    bob_id, bob = provision(server, root_token, f"azbobby{next(_ACCOUNTS)}")
+    album, image_id, file = _covered_album(server, root_token)
+    path = file["path"]
+
+    denied = put_resource_permission.sync_detailed(
+        "MUSIC_ALBUM",
+        album["id"],
+        client=server.client(root_token),
+        body=PutPermissionRequest(visibility=PUBLIC, grants=[_grant(bob_id, VIEWER, effect=DENY)]),
+    )
+    concealed_file = get_file.sync_detailed(file["id"], client=server.client(bob))
+    concealed_list = list_files.sync_detailed(client=server.client(bob), path=path)
+    concealed_image = get_image.sync_detailed(image_id, client=server.client(bob))
+
+    granted = put_resource_permission.sync_detailed(
+        "MUSIC_ALBUM",
+        album["id"],
+        client=server.client(root_token),
+        body=PutPermissionRequest(
+            visibility=PUBLIC,
+            grants=[_grant(alice_id, VIEWER), _grant(bob_id, VIEWER, effect=DENY)],
+        ),
+    )
+    readable_file = get_file.sync_detailed(file["id"], client=server.client(alice))
+    readable_list = list_files.sync_detailed(client=server.client(alice), path=path)
+    readable_image = get_image.sync_detailed(image_id, client=server.client(alice))
+    root_image = get_image.sync_detailed(image_id, client=server.client(root_token))
+    content_href = json.loads(root_image.content)["_links"]["content"]["href"]
+    concealed_content = server.request("GET", content_href, token=bob)
+    readable_content = server.request("GET", content_href, token=alice)
+    decision = get_permission_summary.sync_detailed(
+        client=server.client(root_token),
+        user_id=bob_id,
+        resource_kind=GetPermissionSummaryResourceKind.IMAGE,
+        resource_id=image_id,
+        action=GetPermissionSummaryAction.VIEW,
+    )
+
+    assert denied.status_code == 200
+    assert json.loads(decision.content)["decision"]["allowed"] is False
+    assert concealed_file.status_code == 404, "the backing file must follow the denied album"
+    assert json.loads(concealed_list.content)["items"] == [], "the collection must not discover the file"
+    assert concealed_image.status_code == 404, "the cover image must follow the denied album"
+    assert concealed_content.status_code == 404, "the image content must follow the denied album"
+    assert granted.status_code == 200
+    assert readable_file.status_code == 200, "a grant on the album must expose the backing file"
+    items = json.loads(readable_list.content)["items"]
+    assert [item["id"] for item in items] == [file["id"]], "the collection must follow the album"
+    assert readable_image.status_code == 200, "a grant on the album must expose the cover image"
+    assert readable_content.status_code == 200, "the image content must follow the album"

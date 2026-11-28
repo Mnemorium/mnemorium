@@ -116,6 +116,18 @@ VALUES
 (
     12507, 'system/music-cover-06.png', 10000, 1,
     'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    12508, 'system/music-cover-08.png', 10000, 1,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    12509, 'system/music-cover-09.png', 10000, 1,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    12510, 'system/music-cover-10.png', 10000, 1,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
 );
 
 INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
@@ -126,7 +138,10 @@ VALUES
 ('FILE', 12504, 10000, NULL, 'PUBLIC'),
 ('FILE', 12505, 10000, NULL, 'PUBLIC'),
 ('FILE', 12506, 10000, NULL, 'PUBLIC'),
-('FILE', 12507, 10000, NULL, 'PUBLIC')
+('FILE', 12507, 10000, NULL, 'PUBLIC'),
+('FILE', 12508, 10000, NULL, 'PUBLIC'),
+('FILE', 12509, 10000, NULL, 'PUBLIC'),
+('FILE', 12510, 10000, NULL, 'PUBLIC')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO genre (genre_id) VALUES ('JAZZ') ON CONFLICT DO NOTHING;
@@ -147,7 +162,10 @@ VALUES
 (12603, 'music-cover-03.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12504),
 (12604, 'music-cover-04.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12505),
 (12605, 'music-cover-05.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12506),
-(12606, 'music-cover-06.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12507);
+(12606, 'music-cover-06.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12507),
+(12608, 'music-cover-08.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12508),
+(12609, 'music-cover-09.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12509),
+(12610, 'music-cover-10.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 12510);
 
 INSERT INTO audio (
     audio_id,
@@ -199,8 +217,8 @@ VALUES
 (12034, 'Listed One', 12605),
 (12035, 'Listed Two', NULL),
 (12036, 'Detail Group', 12606),
-(12037, 'Rename Keep Group', 12601),
-(12038, 'Replace Artwork Group', 12602),
+(12037, 'Rename Keep Group', 12608),
+(12038, 'Replace Artwork Group', 12609),
 (12039, 'Clear Artwork Group', 12604),
 (12040, 'Taken Group', NULL),
 (12041, 'Renamed Group', NULL),
@@ -390,7 +408,7 @@ SELECT
     NULL AS auth_parent_id,
     'PRIVATE' AS visibility
 FROM image
-WHERE image_id BETWEEN 12601 AND 12606;
+WHERE image_id BETWEEN 12601 AND 12610;
 
 INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
 VALUES ('AUDIO', 12607, 10000, NULL, 'PRIVATE');

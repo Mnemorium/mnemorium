@@ -1,3 +1,14 @@
+DROP TRIGGER tg_music_group_cover_single_referrer_update;
+DROP TRIGGER tg_music_group_cover_single_referrer_insert;
+DROP TRIGGER tg_music_album_cover_single_referrer_update;
+DROP TRIGGER tg_music_album_cover_single_referrer_insert;
+DROP TRIGGER tg_season_cover_single_referrer_update;
+DROP TRIGGER tg_season_cover_single_referrer_insert;
+DROP TRIGGER tg_series_cover_single_referrer_update;
+DROP TRIGGER tg_series_cover_single_referrer_insert;
+DROP TRIGGER tg_movie_cover_single_referrer_update;
+DROP TRIGGER tg_movie_cover_single_referrer_insert;
+DROP TRIGGER tg_resource_asset_holder_is_immutable;
 DROP TABLE grant;
 DROP TABLE resource_relation;
 DROP TABLE resource;

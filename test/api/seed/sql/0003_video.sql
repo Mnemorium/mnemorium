@@ -12,19 +12,19 @@ INSERT INTO movie (
     video_id,
     cover_image_id
 )
-VALUES (9001, 'Seed Movie', 'A seeded film.', 'US', '2020-01-01', 9001, 9001);
+VALUES (9001, 'Seed Movie', 'A seeded film.', 'US', '2020-01-01', 9001, 9005);
 
 INSERT INTO movie_genre (movie_id, genre_id) VALUES (9001, 'DRAMA');
 
 INSERT INTO series (
     series_id, name, plot, country_of_origin, first_air_date, cover_image_id
 )
-VALUES (9001, 'Seed Show', 'A seeded show.', 'US', '2020-01-01', 9001);
+VALUES (9001, 'Seed Show', 'A seeded show.', 'US', '2020-01-01', 9006);
 
 INSERT INTO series_genre (series_id, genre_id) VALUES (9001, 'DRAMA');
 
 INSERT INTO season (season_id, series_id, season_index, name, cover_image_id)
-VALUES (9001, 9001, 1, 'Season One', 9001);
+VALUES (9001, 9001, 1, 'Season One', 9007);
 
 INSERT INTO episode (
     episode_id, season_id, episode_index, name, plot, air_date, video_id

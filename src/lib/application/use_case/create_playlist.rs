@@ -9,10 +9,10 @@ use chrono::Utc;
 use tracing::warn;
 
 use crate::application::authorization::authorize;
-use crate::application::cover_is_viewable;
 use crate::application::port::{
     CreatePlaylistCommand, CreatePlaylistError, CreatePlaylistResponse, CreatePlaylistUseCase,
 };
+use crate::application::{CoverAttachError, attach_cover, cover_is_viewable};
 use crate::domain::model::{
     Action, ChildKind, MusicPlaylist, ResourceKind, ResourceRef, Visibility,
 };
@@ -190,6 +190,19 @@ where
                     })
                     .await
                     .map_err(|error| CreatePlaylistError::Unknown(error.into()))?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::MusicPlaylist, created.id()),
+                    Some(command.caller_id()),
+                    command.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => CreatePlaylistError::InvalidCover,
+                    CoverAttachError::Unknown(source) => CreatePlaylistError::Unknown(source),
+                })?;
 
                 Ok(CreatePlaylistResponse::new(created))
             }

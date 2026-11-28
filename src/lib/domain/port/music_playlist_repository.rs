@@ -13,6 +13,7 @@ pub(crate) struct MusicPlaylistFilter {
     pub id: Option<NumericID>,
     pub is_public: Option<bool>,
     pub name: Option<String>,
+    pub recording_id: Option<NumericID>,
     pub user_id: Option<NumericID>,
 }
 

@@ -60,6 +60,12 @@ pub(crate) trait SeriesRepository: Send + Sync {
         &mut self,
         filter: &EpisodeFilter,
     ) -> impl Future<Output = Result<Vec<Episode>, RepositoryError>> + Send;
+
+    fn season_id(
+        &mut self,
+        series_id: NumericID,
+        season_index: u32,
+    ) -> impl Future<Output = Result<Option<NumericID>, RepositoryError>> + Send;
 }
 
 #[cfg(test)]
@@ -113,5 +119,13 @@ impl<T: SeriesRepository + ?Sized> SeriesRepository for &mut T {
         filter: &EpisodeFilter,
     ) -> impl Future<Output = Result<Vec<Episode>, RepositoryError>> + Send {
         (**self).search_episodes(filter)
+    }
+
+    fn season_id(
+        &mut self,
+        series_id: NumericID,
+        season_index: u32,
+    ) -> impl Future<Output = Result<Option<NumericID>, RepositoryError>> + Send {
+        (**self).season_id(series_id, season_index)
     }
 }

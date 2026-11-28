@@ -2,6 +2,7 @@
 
 use super::action::Action;
 use super::principal::Principal;
+use super::resource::ResourceKind;
 use super::role::ResourceRole;
 use super::user::Role;
 use crate::domain::NumericID;
@@ -119,6 +120,8 @@ impl ChildKind {
 pub(crate) enum GrantError {
     #[error("an Admin child is not grantable")]
     AdminNotGrantable,
+    #[error("an asset kind is not grantable")]
+    AssetNotGrantable,
     #[error("the owner role is not grantable to a user")]
     OwnerNotGrantable,
     #[error("the root holds no stored grant")]
@@ -230,5 +233,19 @@ impl Grant {
             child_kind,
             effect,
         ))
+    }
+
+    pub(crate) fn try_new_on(
+        resource_kind: ResourceKind,
+        principal: Principal,
+        resource_id: NumericID,
+        role: ResourceRole,
+        child_kind: ChildKind,
+        effect: GrantEffect,
+    ) -> Result<Self, GrantError> {
+        if resource_kind.is_asset() {
+            return Err(GrantError::AssetNotGrantable);
+        }
+        Self::try_new(principal, resource_id, role, child_kind, effect)
     }
 }

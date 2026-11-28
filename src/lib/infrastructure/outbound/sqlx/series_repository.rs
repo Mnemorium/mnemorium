@@ -458,6 +458,22 @@ impl SeriesRepository for SqlxSeriesRepository<'_> {
             .filter_map(|row| episode_from_row(row).transpose())
             .collect()
     }
+
+    async fn season_id(
+        &mut self,
+        series_id: NumericID,
+        season_index: u32,
+    ) -> Result<Option<NumericID>, RepositoryError> {
+        let found = sqlx::query_scalar::<_, NumericID>(
+            "SELECT season_id FROM season
+             WHERE series_id = ?1 AND season_index = ?2",
+        )
+        .bind(series_id)
+        .bind(i64::from(season_index))
+        .fetch_optional(&mut **self.transaction)
+        .await?;
+        Ok(found)
+    }
 }
 
 fn episode_from_row(row: &SeriesRow) -> Result<Option<Episode>, RepositoryError> {
@@ -801,14 +817,22 @@ mod tests {
         .bind(format!("{:064x}", 12i64))
         .execute(&mut *transaction)
         .await?;
+        sqlx::query(
+            "INSERT INTO file (file_id, path, user_id, is_public, mime_type_id, size_bytes, modified_at, origin, integrity_hash)
+             VALUES (13, '13.png', 1, 0, 'image/png', 1024, '2026-10-06 00:00:00', 'UPLOADED', ?1)",
+        )
+        .bind(format!("{:064x}", 13i64))
+        .execute(&mut *transaction)
+        .await?;
         seed_image(&mut transaction, 12, 12).await?;
+        seed_image(&mut transaction, 13, 13).await?;
         seed_series_v2(&mut transaction, 1, "Twin Peaks").await?;
         seed_season(&mut transaction, 40, 1, 1, None).await?;
         seed_season(&mut transaction, 41, 1, 2, None).await?;
         sqlx::query("UPDATE series SET cover_image_id = 12 WHERE series_id = 1")
             .execute(&mut *transaction)
             .await?;
-        sqlx::query("UPDATE season SET cover_image_id = 12 WHERE season_id = 40")
+        sqlx::query("UPDATE season SET cover_image_id = 13 WHERE season_id = 40")
             .execute(&mut *transaction)
             .await?;
         let mut repository = SqlxSeriesRepository::new(&mut transaction);
@@ -823,7 +847,7 @@ mod tests {
             .seasons()
             .first()
             .ok_or("the first season must be found")?;
-        assert_eq!(first_season.cover_image_id(), Some(12));
+        assert_eq!(first_season.cover_image_id(), Some(13));
         let second_season = show
             .seasons()
             .get(1)

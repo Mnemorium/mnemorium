@@ -11,7 +11,7 @@ use tracing::warn;
 use crate::application::port::{
     UpdateSeriesCommand, UpdateSeriesError, UpdateSeriesResponse, UpdateSeriesUseCase,
 };
-use crate::application::{FieldUpdate, cover_is_viewable};
+use crate::application::{CoverAttachError, FieldUpdate, attach_cover, cover_is_viewable};
 use crate::domain::model::{Action, Series};
 use crate::domain::port::{
     IdentityUnitOfWork, LibraryUnitOfWork, RepositoryError, SeriesFilter, SeriesRepository as _,
@@ -207,6 +207,19 @@ where
                     } else {
                         UpdateSeriesError::Unknown(error.into())
                     }
+                })?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::Series, stored.id()),
+                    Some(0),
+                    cover_image_id,
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => UpdateSeriesError::Conflict,
+                    CoverAttachError::Unknown(source) => UpdateSeriesError::Unknown(source),
                 })?;
 
                 Ok(UpdateSeriesResponse::new(stored))

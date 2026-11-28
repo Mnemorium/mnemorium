@@ -5,7 +5,7 @@ import json
 import time
 from itertools import count
 
-from conftest import auth_path, provision
+from conftest import auth_path, image_file, provision
 from harness import API_PREFIX, Sut
 from labels import TestType, alternate_flow, business_rule, negative, positive, scenario, security
 from mnemorium_client.api.identity import get_permission_summary, put_resource_permission
@@ -130,6 +130,8 @@ DELETED_RECORDING = 12330
 DELETED_SURVIVOR_RECORDING = 12331
 
 COVERED_ALBUM_IMAGE = 12601
+GROUP_KEEP_IMAGE = 12608
+SPARE_COVER_IMAGE = 12610
 DETAIL_GROUP_IMAGE = 12606
 FREE_GROUP_IMAGE = 12604
 TRACK_ALBUM_IMAGE = 12603
@@ -872,17 +874,19 @@ def test_a_group_is_created(server: Sut, root_token: str) -> None:
 @scenario("SCN-MUSIC-014-B")
 def test_a_group_stores_its_library_artwork(server: Sut, root_token: str) -> None:
     """A creation naming an existing LIBRARY image stores it as the cover."""
+    cover_file = image_file(server, root_token, "group-artwork.png")
+    cover_id = int(server.follow(cover_file, "image", token=root_token).json()["id"])
     response = post_music_group.sync_detailed(
         client=server.client(root_token),
-        body=PostMusicGroupRequest(name="Artwork Group", cover_image_id=FREE_GROUP_IMAGE),
+        body=PostMusicGroupRequest(name="Artwork Group", cover_image_id=cover_id),
     )
     assert response.status_code == 201, f"creation failed: {response.status_code} {response.content!r}"
     group = json.loads(response.content)
 
-    assert group["cover_image_id"] == FREE_GROUP_IMAGE
+    assert group["cover_image_id"] == cover_id
     cover = server.follow(group, "cover", token=root_token)
     assert cover.status_code == 200, f"cover read failed: {cover.status_code} {cover.text}"
-    assert cover.json()["id"] == FREE_GROUP_IMAGE
+    assert cover.json()["id"] == cover_id
 
 
 @negative
@@ -982,7 +986,7 @@ def test_a_group_is_renamed_keeping_its_artwork(server: Sut, root_token: str) ->
     group = json.loads(response.content)
 
     assert group["name"] == "Renamed Keep Group"
-    assert group["cover_image_id"] == COVERED_ALBUM_IMAGE
+    assert group["cover_image_id"] == GROUP_KEEP_IMAGE
 
 
 @positive
@@ -992,10 +996,10 @@ def test_group_artwork_is_replaced(server: Sut, root_token: str) -> None:
     response = patch_music_group.sync_detailed(
         REPLACED_ARTWORK_GROUP,
         client=server.client(root_token),
-        body=PatchMusicGroupRequest(cover_image_id=TRACK_ALBUM_IMAGE),
+        body=PatchMusicGroupRequest(cover_image_id=SPARE_COVER_IMAGE),
     )
     assert response.status_code == 200, f"replace failed: {response.status_code} {response.content!r}"
-    assert json.loads(response.content)["cover_image_id"] == TRACK_ALBUM_IMAGE
+    assert json.loads(response.content)["cover_image_id"] == SPARE_COVER_IMAGE
 
 
 @alternate_flow

@@ -34,7 +34,11 @@ INSERT INTO image (
 VALUES
 (9001, 'cover.png', 64, 64, 'SQUARE', '2020-01-01', 9001),
 (9002, 'gallery.png', 32, 32, 'SQUARE', '2020-01-01', 9002),
-(9003, 'playlist.png', 32, 32, 'SQUARE', '2020-01-01', 9003);
+(9003, 'playlist.png', 32, 32, 'SQUARE', '2020-01-01', 9003),
+(9004, 'cover-02.png', 64, 64, 'SQUARE', '2020-01-01', 9008),
+(9005, 'cover-03.png', 64, 64, 'SQUARE', '2020-01-01', 9009),
+(9006, 'cover-04.png', 64, 64, 'SQUARE', '2020-01-01', 9010),
+(9007, 'cover-05.png', 64, 64, 'SQUARE', '2020-01-01', 9011);
 
 INSERT INTO video (
     video_id,

@@ -5,9 +5,12 @@ import hashlib
 import hmac
 import json
 import shutil
+import struct
 import time
+import zlib
 from collections.abc import Callable, Iterator
 from fnmatch import fnmatch
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -278,6 +281,46 @@ def upload(
     assert chunk.status_code == 200, f"chunk failed: {chunk.status_code} {chunk.content!r}"
     completed = post_upload_complete.sync_detailed(session.id, client=client)
     return completed_file(server, token, completed)
+
+
+IMAGE_CONTENT_TYPE = "image/png"
+VIDEO_CONTENT_TYPE = "video/mp4"
+
+# Each generated medium must carry distinct bytes: upload completion deduplicates
+# by integrity hash, so identical bytes would reuse a file and its typed row.
+_NONCE = count(time.time_ns() & 0xFFFFFF)
+
+
+def _png(width: int, height: int) -> bytes:
+    """Build a minimal valid, unique RGB PNG of the given dimensions."""
+    nonce = next(_NONCE)
+    colour = bytes([nonce & 0xFF, (nonce >> 8) & 0xFF, (nonce >> 16) & 0xFF])
+
+    def chunk(chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    scanline = b"\x00" + colour * width
+    pixels = zlib.compress(scanline * height)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+
+
+def _video() -> bytes:
+    """Return the fixture's bytes with a unique trailing `free` box the probe ignores."""
+    padding = struct.pack(">I", next(_NONCE))
+    return (FIXTURE_DIRECTORY / "clip.mp4").read_bytes() + struct.pack(">I", 8 + len(padding)) + b"free" + padding
+
+
+def image_file(server: Sut, token: str, name: str, dimensions: tuple[int, int] = (4, 3)) -> dict:
+    """Upload one image and return its file representation."""
+    width, height = dimensions
+    return upload(server, token, name, _png(width, height), IMAGE_CONTENT_TYPE)
+
+
+def video_file(server: Sut, token: str, name: str = "clip.mp4") -> dict:
+    """Upload one video and return its file representation."""
+    return upload(server, token, name, _video(), VIDEO_CONTENT_TYPE)
 
 
 def linked_id(href: str) -> int:

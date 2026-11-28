@@ -50,6 +50,22 @@ VALUES
 (
     9007, 'seed/track.flac', 9001, 0,
     'audio/flac', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    9008, 'seed/cover-02.png', 0, 0,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    9009, 'seed/cover-03.png', 0, 0,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    9010, 'seed/cover-04.png', 0, 0,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    9011, 'seed/cover-05.png', 0, 0,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
 );
 
 INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
@@ -60,5 +76,9 @@ VALUES
 ('FILE', 9004, 0, NULL, 'PRIVATE'),
 ('FILE', 9005, 0, NULL, 'PRIVATE'),
 ('FILE', 9006, 0, NULL, 'PRIVATE'),
-('FILE', 9007, 9001, NULL, 'PRIVATE')
+('FILE', 9007, 9001, NULL, 'PRIVATE'),
+('FILE', 9008, 0, NULL, 'PRIVATE'),
+('FILE', 9009, 0, NULL, 'PRIVATE'),
+('FILE', 9010, 0, NULL, 'PRIVATE'),
+('FILE', 9011, 0, NULL, 'PRIVATE')
 ON CONFLICT DO NOTHING;

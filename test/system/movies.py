@@ -5,8 +5,7 @@ import json
 from itertools import count
 
 import pytest
-from conftest import auth_path, login, provision, start_instance
-from gallery import video_file
+from conftest import auth_path, login, provision, start_instance, video_file
 from harness import ROOT_ADMIN_USERNAME, Sut
 from labels import TestType, alternate_flow, business_rule, negative, positive, scenario, security
 from mnemorium_client.api.library import (
