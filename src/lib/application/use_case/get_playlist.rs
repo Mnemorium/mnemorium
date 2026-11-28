@@ -1,6 +1,7 @@
 //! The `GetPlaylist` use case.
 
 use crate::application::authorization::authorize;
+use crate::application::readable_view;
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
 use std::pin::Pin;
@@ -81,7 +82,11 @@ where
                 .await
                 .map_err(|_| GetPlaylistError::NoSuchPlaylist)?;
 
-                Ok(GetPlaylistResponse::new(playlist))
+                let visible = readable_view(&mut unit_of_work, &caller, playlist)
+                    .await
+                    .map_err(|error| GetPlaylistError::Unknown(anyhow::Error::new(error)))?;
+
+                Ok(GetPlaylistResponse::new(visible))
             }
             .await;
 

@@ -30,7 +30,7 @@ from mnemorium_client.api.library import delete_gallery, delete_gallery_item
 from mnemorium_client.api.system import get_api_index
 from mnemorium_client.api.user import get_me
 
-IMAGE_PATH = "file-linked.png"
+IMAGE_PATH = "cover-group.png"
 VIDEO_PATH = "file-video.mp4"
 FLAC_PATH = "file-audio.flac"
 IMAGE_CONTENT_TYPE = "image/png"

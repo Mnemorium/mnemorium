@@ -1,7 +1,7 @@
 //! The `CreateSeries` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::cover_is_viewable;
+use crate::application::{CoverAttachError, attach_cover, cover_is_viewable};
 use crate::domain::model::ChildKind;
 use std::future::Future;
 use std::pin::Pin;
@@ -182,6 +182,19 @@ where
                     })
                     .await
                     .map_err(|error| CreateSeriesError::Unknown(error.into()))?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::Series, stored.id()),
+                    Some(0),
+                    command.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => CreateSeriesError::Conflict,
+                    CoverAttachError::Unknown(source) => CreateSeriesError::Unknown(source),
+                })?;
 
                 Ok(CreateSeriesResponse::new(stored))
             }

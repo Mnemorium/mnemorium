@@ -170,6 +170,7 @@ RULES=(
 	"TEST-060:check_test_060"
 	"TEST-061:check_test_061"
 	"TEST-062:check_test_062"
+	"TEST-063:check_test_063"
 	"OBS-001:check_obs_001"
 	"OBS-003:check_obs_003"
 	"OBS-004:check_obs_004"
@@ -2127,6 +2128,9 @@ check_sty_rust_077() {
 		# A join constraint names a child field rather than an aggregate field
 		# (`STY-RUST-077`'s documented exception).
 		if [ "$filter" = "MusicAlbumFilter" ] && [ "$field" = "audio_id" ]; then
+			continue
+		fi
+		if [ "$filter" = "MusicPlaylistFilter" ] && [ "$field" = "recording_id" ]; then
 			continue
 		fi
 		aggregate="${filter%Filter}"
@@ -4479,6 +4483,74 @@ for problem in problems:
     print(f"error: {rule}: {problem}", file=sys.stderr)
 sys.exit(1 if problems else 0)
 PY
+}
+
+# check_test_063 — a system feature-area module imports shared code only from conftest.py, the harness, the generated client, the standard library or a third-party package — never from another test/system/*.py feature-area module; a helper two feature modules need moves into conftest.py or the harness (TEST-063).
+check_test_063() {
+	local id="TEST-063"
+	local surface="test/system"
+	local matches file line module names candidate result=0
+	local -a allowed=() candidates=()
+	local -A sibling=() permitted=()
+
+	need_dir "$id" "$surface" || return 1
+
+	# The shared code a system module may import from a sibling is data: a new shared module is added to rule_enforcer.yaml, never by editing this function.
+	config_list "$id" allowed_modules allowed || return 2
+
+	# An allowlist entry that rots is an error: every configured module must exist on the surface.
+	for candidate in "${allowed[@]}"; do
+		permitted["$candidate"]=1
+		if [ ! -f "$surface/$candidate.py" ]; then
+			printf 'error: %s: configured shared module %s does not exist\n' \
+				"$id" "$surface/$candidate.py" >&2
+			result=1
+		fi
+	done
+	[ "$result" -eq 0 ] || return 1
+
+	# The banned set is the surface's own module stems, conftest.py included (permitted above).
+	for file in "$surface"/*.py; do
+		[ -f "$file" ] || continue
+		candidate="${file##*/}"
+		sibling["${candidate%.py}"]=1
+	done
+
+	# test-063 extracts the module path of every import statement on the surface, plus the names a from-import brings in.
+	matches="$(scan_json "$id" --globs "$surface/*.py" "$surface")" || return 1
+	require_matches "$id" "import from $surface" "$matches" || return 1
+
+	while IFS=$'\t' read -r file line module names; do
+		[ -n "$module" ] || continue
+		candidates=()
+		# A relative import carries its dots inside the module path; strip them so `from .gallery import x` still compares as `gallery`.
+		module="${module#"${module%%[!.]*}"}"
+		if [ -n "$module" ]; then
+			candidates+=("${module%%.*}")
+		else
+			# A prefix-only relative import names its sibling modules in the import list: `from . import gallery` is a `gallery` import.
+			mapfile -t candidates < <(printf '%s\n' "$names" | tr ' ' '\n')
+		fi
+		for candidate in "${candidates[@]}"; do
+			candidate="${candidate%%.*}"
+			[ -n "$candidate" ] || continue
+			if [ -n "${sibling[$candidate]+set}" ] && [ -z "${permitted[$candidate]+set}" ]; then
+				printf 'error: %s: %s:%s: imports %s, a sibling feature-area module; move the shared helper into conftest.py or the harness\n' \
+					"$id" "$file" "$line" "$candidate" >&2
+				result=1
+			fi
+		done
+	done < <(printf '%s\n' "$matches" |
+		jq -r '[.file, ((.range.start.line + 1) | tostring),
+			(.metaVariables.single.MODULE.text // ""),
+			((.metaVariables.multi.NAMES // [])
+				| map(.text)
+				| map(select(test("^[A-Za-z_][A-Za-z0-9_]*$")))
+				| join(" "))] | @tsv' |
+		sort -t$'\t' -k1,1 -k2,2n |
+		uniq)
+
+	return "$result"
 }
 
 # check_obs_001 — the domain must not log: emit log events only from the application and infrastructure layers (OBS-001).

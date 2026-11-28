@@ -3,7 +3,7 @@
 use crate::domain::model::{Action, ChildKind};
 
 use crate::application::authorization::authorize;
-use crate::application::cover_is_viewable;
+use crate::application::{CoverAttachError, attach_cover, cover_is_viewable};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -209,6 +209,19 @@ where
                     })
                     .await
                     .map_err(|error| CreateMusicAlbumError::Unknown(error.into()))?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::MusicAlbum, stored.id()),
+                    Some(0),
+                    command.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => CreateMusicAlbumError::Conflict,
+                    CoverAttachError::Unknown(source) => CreateMusicAlbumError::Unknown(source),
+                })?;
 
                 Ok(CreateMusicAlbumResponse::new(stored, true))
             }

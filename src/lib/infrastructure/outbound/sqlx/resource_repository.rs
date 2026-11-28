@@ -206,7 +206,7 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
 
         let mut sources = Vec::with_capacity(rows.len());
         for row in rows {
-            ResourceRelationKind::from_wire(&row.kind)
+            let kind = ResourceRelationKind::from_wire(&row.kind)
                 .ok_or_else(|| stored_data_invalid("resource_relation_kind"))?;
             let Some(container) = self.by_id(row.from_resource_id).await? else {
                 return Err(stored_data_invalid("resource_relation_from"));
@@ -216,7 +216,7 @@ impl<'transaction> SqlxResourceRepository<'transaction> {
             ids.push(container.resource_id());
             ids.extend(ancestors.iter().map(Resource::resource_id));
             let grants = self.grants_on(&ids, caller).await?;
-            sources.push(RelationSource::new(container, ancestors, grants));
+            sources.push(RelationSource::new(kind, container, ancestors, grants));
         }
         Ok(sources)
     }
@@ -534,7 +534,7 @@ fn relation_sources_from(
         .iter()
         .filter(|edge| edge.to_resource_id == resource.resource_id())
     {
-        ResourceRelationKind::from_wire(&edge.kind)
+        let kind = ResourceRelationKind::from_wire(&edge.kind)
             .ok_or_else(|| stored_data_invalid("resource_relation_kind"))?;
         let Some(container) = closure.get(&edge.from_resource_id) else {
             return Err(stored_data_invalid("resource_relation_from"));
@@ -542,6 +542,7 @@ fn relation_sources_from(
         let ancestors = ancestors_from(closure, container)?;
         let container_grants = chain_grants(grants, container, &ancestors);
         sources.push(RelationSource::new(
+            kind,
             container.clone(),
             ancestors,
             container_grants,
@@ -806,6 +807,166 @@ mod tests {
             default_gallery.0,
             "the seeded default gallery keeps its immutable flag"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_asset_holder_is_set_once_and_cannot_move() -> Result<(), Box<dyn Error>> {
+        // Arrange: an orphan image is created with no holder.
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        seed_image_file(&mut transaction, 1).await?;
+        seed_image(&mut transaction, 10, 1).await?;
+        let orphan = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .create(NewResource {
+                    auth_parent: None,
+                    entity_id: 10,
+                    kind: ResourceKind::Image,
+                    owner_id: Some(1),
+                    visibility: Visibility::Private,
+                })
+                .await?
+        };
+
+        // Act
+        let adopted = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .reassign_owner(ResourceRef::new(ResourceKind::Image, 10), Some(1), Some(2))
+                .await?
+        };
+        let moved = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .reassign_owner(ResourceRef::new(ResourceKind::Image, 10), Some(1), Some(1))
+                .await
+        };
+        let detached = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .reassign_owner(ResourceRef::new(ResourceKind::Image, 10), Some(1), None)
+                .await?
+        };
+
+        // Assert
+        assert_eq!(orphan.auth_parent_id(), None);
+        assert!(adopted);
+        assert!(detached);
+        assert!(moved.is_err(), "a holder must not move to another one");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_second_catalogue_cover_referrer_is_refused() -> Result<(), Box<dyn Error>> {
+        // Arrange: a movie already names the image as its cover.
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        seed_image_file(&mut transaction, 1).await?;
+        seed_image(&mut transaction, 10, 1).await?;
+        seed_video_file(&mut transaction, 2).await?;
+        seed_video(&mut transaction, 1, 2, 10).await?;
+        sqlx::query(
+            "INSERT INTO movie (
+                movie_id, name, plot, country_of_origin, release_date, video_id, cover_image_id
+             ) VALUES (1, 'Film', 'A plot', 'US', '1990-04-08', 1, 10)",
+        )
+        .execute(&mut *transaction)
+        .await?;
+
+        // Act: a series names the same image.
+        let result = sqlx::query(
+            "INSERT INTO series (
+                series_id, name, plot, country_of_origin, first_air_date, cover_image_id
+             ) VALUES (1, 'Show', 'A plot', 'US', '1990-04-08', 10)",
+        )
+        .execute(&mut *transaction)
+        .await;
+
+        // Assert
+        assert!(result.is_err(), "an image backs one catalogue cover");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn the_backfill_keeps_one_catalogue_cover_referrer() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await?;
+        let mut migrator = sqlx::migrate!("./migrations");
+        let authorization = 20_261_111_090_000i64;
+        let earlier = migrator
+            .migrations
+            .iter()
+            .filter(|migration| migration.version < authorization)
+            .cloned()
+            .collect::<Vec<_>>();
+        migrator.migrations = std::borrow::Cow::Owned(earlier);
+        migrator.run(&pool).await?;
+        seed_media(&pool).await?;
+        sqlx::query("INSERT INTO credential (credential_id, password_hash) VALUES (0, 'root')")
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO user (user_id, role, username, email, credential_id)
+             VALUES (0, 'ADMIN', 'root', NULL, 0)",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO movie (
+                movie_id, name, plot, country_of_origin, release_date, video_id, cover_image_id
+             ) VALUES (1, 'Film', 'A plot', 'US', '1990-04-08', 1, 1)",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO series (
+                series_id, name, plot, country_of_origin, first_air_date, cover_image_id
+             ) VALUES (1, 'Show', 'A plot', 'US', '1990-04-08', 1)",
+        )
+        .execute(&pool)
+        .await?;
+
+        // Act
+        sqlx::raw_sql(include_str!(
+            "../../../../../migrations/20261111090000_create_authorization_resource.up.sql"
+        ))
+        .execute(&pool)
+        .await?;
+
+        // Assert: the movie keeps the image and the series is cleared.
+        let movie: (Option<i64>,) =
+            sqlx::query_as("SELECT cover_image_id FROM movie WHERE movie_id = 1")
+                .fetch_one(&pool)
+                .await?;
+        let series: (Option<i64>,) =
+            sqlx::query_as("SELECT cover_image_id FROM series WHERE series_id = 1")
+                .fetch_one(&pool)
+                .await?;
+        let image: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT owner_id, auth_parent_id FROM resource
+             WHERE kind = 'IMAGE' AND entity_id = 1",
+        )
+        .fetch_one(&pool)
+        .await?;
+        let movie_resource: (i64,) = sqlx::query_as(
+            "SELECT resource_id FROM resource WHERE kind = 'MOVIE' AND entity_id = 1",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(movie.0, Some(1));
+        assert_eq!(series.0, None);
+        assert_eq!(image, (Some(0), Some(movie_resource.0)));
+
+        // Assert
+        let second = sqlx::query("UPDATE series SET cover_image_id = 1 WHERE series_id = 1")
+            .execute(&pool)
+            .await;
+        assert!(second.is_err());
         Ok(())
     }
 

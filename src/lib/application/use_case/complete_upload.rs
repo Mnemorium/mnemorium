@@ -793,7 +793,8 @@ mod tests {
 
     use crate::domain::port::{
         MockAudioRepository, MockFileRepository, MockFileStorage, MockImageRepository,
-        MockMediaProbe, MockUploadRepository, MockVideoRepository, PromotedFile, StorageError,
+        MockMediaProbe, MockResourceRepository, MockUploadRepository, MockVideoRepository,
+        PromotedFile, StorageError,
     };
 
     use crate::test_helpers::*;
@@ -4138,6 +4139,60 @@ mod tests {
             .expect_image()
             .times(1)
             .returning(|_| Box::pin(async { Ok(Some(probed_image())) }));
+        let created_resources = Arc::new(Mutex::new(Vec::new()));
+        let mut phase_two_resources = MockResourceRepository::new();
+        (move |resources: &mut MockResourceRepository, recorded: Arc<Mutex<Vec<NewResource>>>| {
+            resources.expect_search().returning(|filter, caller| {
+                let user_id = caller.id();
+                let resource = crate::domain::model::Resource::from_stored(
+                    1,
+                    filter
+                        .kind
+                        .unwrap_or(crate::domain::model::ResourceKind::Library),
+                    filter.entity_id.unwrap_or_default(),
+                    Some(user_id),
+                    None,
+                    crate::domain::model::Visibility::Private,
+                );
+                let grant = crate::domain::model::Grant::from_stored(
+                    1,
+                    crate::domain::model::Principal::User(user_id),
+                    1,
+                    crate::domain::model::ResourceRole::Downloader,
+                    crate::domain::model::ChildKind::All,
+                    crate::domain::model::GrantEffect::Allow,
+                );
+                Box::pin(async move {
+                    Ok(vec![crate::domain::model::ResourceAccess::new(
+                        resource,
+                        Vec::new(),
+                        vec![grant],
+                        Vec::new(),
+                    )])
+                })
+            });
+            resources
+                .expect_delete()
+                .returning(|_| Box::pin(async { Ok(true) }));
+            resources
+                .expect_create()
+                .times(2)
+                .returning(move |new_resource| {
+                    recorded
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(new_resource.clone());
+                    let resource = crate::domain::model::Resource::from_stored(
+                        1,
+                        new_resource.kind,
+                        new_resource.entity_id,
+                        new_resource.owner_id,
+                        None,
+                        new_resource.visibility,
+                    );
+                    Box::pin(async move { Ok(resource) })
+                });
+        })(&mut phase_two_resources, Arc::clone(&created_resources));
         let harness = (move |mut phase_one_uploads: MockUploadRepository,
                              phase_one_files: MockFileRepository,
                              phase_one_images: MockImageRepository,
@@ -4202,12 +4257,14 @@ mod tests {
                        files: MockFileRepository,
                        images: MockImageRepository,
                        audios: MockAudioRepository,
-                       videos: MockVideoRepository|
+                       videos: MockVideoRepository,
+                       resources: MockResourceRepository|
                       -> (TestUow, Arc<AtomicBool>, Arc<AtomicBool>) {
                     let unit_of_work = TestUnitOfWork {
                         audios,
                         files,
                         images,
+                        resources,
                         uploads,
                         videos,
                         ..TestUnitOfWork::with_any_caller()
@@ -4221,6 +4278,7 @@ mod tests {
                     phase_two_images,
                     MockAudioRepository::new(),
                     phase_two_videos,
+                    phase_two_resources,
                 );
             let phase_one_commit_fails = Arc::clone(&phase_one.commit_fails);
             let phase_two_commit_fails = Arc::clone(&phase_two.commit_fails);
@@ -4283,6 +4341,35 @@ mod tests {
         assert!(result.is_ok());
         assert!(harness.phase_two_committed.load(Ordering::SeqCst));
         assert!(!harness.phase_two_rolled_back.load(Ordering::SeqCst));
+
+        // proves: SCN-AUTHORIZATION-041-C — Business rule
+        let created = created_resources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert_eq!(
+            created.len(),
+            2,
+            "the image and its file each get a resource"
+        );
+        let image = created
+            .iter()
+            .find(|resource| resource.kind == ResourceKind::Image)
+            .ok_or_else(|| std::io::Error::other("the typed image resource is missing"))?;
+        let file = created
+            .iter()
+            .find(|resource| resource.kind == ResourceKind::File)
+            .ok_or_else(|| std::io::Error::other("the file resource is missing"))?;
+        assert_eq!(image.owner_id, Some(3));
+        assert_eq!(image.auth_parent, None);
+        assert_eq!(file.owner_id, Some(3));
+        assert_eq!(
+            file.auth_parent,
+            Some(crate::domain::model::ResourceRef::new(
+                ResourceKind::Image,
+                image.entity_id
+            ))
+        );
         Ok(())
     }
 

@@ -1,6 +1,7 @@
 //! The `UpdateUser` use case.
 
 use crate::application::authorization::authorize;
+use crate::application::{OwnerScope, prune_playlists_for};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -12,8 +13,8 @@ use crate::application::port::{
 };
 use crate::domain::model::{Action, ResourceKind, ResourceRef, Role};
 use crate::domain::port::{
-    IdentityUnitOfWork, RepositoryError, UnitOfWork as _, UnitOfWorkFactory, UserFilter,
-    UserRepository as _, UserUnitOfWork,
+    IdentityUnitOfWork, LibraryUnitOfWork, RepositoryError, UnitOfWork as _, UnitOfWorkFactory,
+    UserFilter, UserRepository as _, UserUnitOfWork,
 };
 use crate::domain::service::{UsernamePolicy, UsernamePolicyError};
 
@@ -33,7 +34,7 @@ impl<F: UnitOfWorkFactory> UpdateUser<F> {
 impl<F> UpdateUserUseCase for UpdateUser<F>
 where
     F: UnitOfWorkFactory,
-    F::Uow: IdentityUnitOfWork + UserUnitOfWork,
+    F::Uow: IdentityUnitOfWork + LibraryUnitOfWork + UserUnitOfWork,
 {
     fn execute<'future>(
         &'future self,
@@ -119,7 +120,8 @@ where
                     user.set_email(Some(email))
                         .map_err(|_| UpdateUserError::InvalidEmail)?;
                 }
-                if let Some(role) = command.role() {
+                let role_changed = command.role().filter(|role| *role != user.role());
+                if let Some(role) = role_changed {
                     user.set_role(role);
                 }
 
@@ -174,6 +176,12 @@ where
                             | RepositoryError::Unknown(_) => UpdateUserError::Unknown(error.into()),
                         })?;
 
+                if role_changed.is_some() {
+                    prune_playlists_for(&mut unit_of_work, OwnerScope::User(updated_user.id()))
+                        .await
+                        .map_err(|error| UpdateUserError::Unknown(anyhow::Error::new(error)))?;
+                }
+
                 Ok(UpdateUserResponse::new(
                     updated_user.id(),
                     updated_user.username().to_owned(),
@@ -213,7 +221,7 @@ mod tests {
     use super::*;
     use crate::domain::model::{Role, User, UserError};
 
-    use crate::domain::port::MockUserRepository;
+    use crate::domain::port::{MockMusicPlaylistRepository, MockUserRepository};
 
     use crate::test_helpers::*;
     use std::error::Error;
@@ -305,6 +313,16 @@ mod tests {
                     .returning(|user| Box::pin(async move { Ok(user) }));
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -346,7 +364,7 @@ mod tests {
                         let fetched_id = fetched.id();
                         user_repository
                             .expect_search()
-                            .times(2)
+                            .times(3)
                             .withf(move |filter| {
                                 filter.id == Some(caller_id) || filter.id == Some(fetched_id)
                             })
@@ -375,6 +393,16 @@ mod tests {
                     .returning(|user| Box::pin(async move { Ok(user) }));
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -439,6 +467,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -504,6 +542,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -571,6 +619,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -613,6 +671,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -665,6 +733,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -730,6 +808,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -795,6 +883,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -837,6 +935,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -963,6 +1071,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -1029,6 +1147,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -1095,6 +1223,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -1171,6 +1309,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -1249,6 +1397,16 @@ mod tests {
                 setup(&mut user_repository)?;
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -1328,6 +1486,16 @@ mod tests {
                     .returning(|user| Box::pin(async move { Ok(user) }));
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };
@@ -1403,6 +1571,16 @@ mod tests {
                     .returning(|user| Box::pin(async move { Ok(user) }));
 
                 let unit_of_work = TestUnitOfWork {
+                    music_playlists: {
+                        let mut playlists = MockMusicPlaylistRepository::new();
+                        playlists
+                            .expect_search()
+                            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                        playlists
+                            .expect_save()
+                            .returning(|playlist| Box::pin(async move { Ok(playlist) }));
+                        playlists
+                    },
                     users: user_repository,
                     ..TestUnitOfWork::default()
                 };

@@ -615,6 +615,589 @@ INNER JOIN resource AS album
         album.kind = 'MUSIC_ALBUM'
         AND music_album_group.music_album_id = album.entity_id;
 
+-- One catalogue cover referrer per image. Keep the lowest referencing row
+-- (movie, then series, season, music album, music group) and clear the rest.
+UPDATE movie
+SET cover_image_id = NULL
+WHERE
+    cover_image_id IS NOT NULL
+    AND EXISTS (
+        SELECT 1
+        FROM movie AS other
+        WHERE
+            other.cover_image_id = movie.cover_image_id
+            AND other.movie_id < movie.movie_id
+    );
+
+UPDATE series
+SET cover_image_id = NULL
+WHERE
+    cover_image_id IS NOT NULL
+    AND (
+        EXISTS (
+            SELECT 1
+            FROM movie
+            WHERE movie.cover_image_id = series.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM series AS other
+            WHERE
+                other.cover_image_id = series.cover_image_id
+                AND other.series_id < series.series_id
+        )
+    );
+
+UPDATE season
+SET cover_image_id = NULL
+WHERE
+    cover_image_id IS NOT NULL
+    AND (
+        EXISTS (
+            SELECT 1
+            FROM movie
+            WHERE movie.cover_image_id = season.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM series
+            WHERE series.cover_image_id = season.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM season AS other
+            WHERE
+                other.cover_image_id = season.cover_image_id
+                AND other.season_id < season.season_id
+        )
+    );
+
+UPDATE music_album
+SET cover_image_id = NULL
+WHERE
+    cover_image_id IS NOT NULL
+    AND (
+        EXISTS (
+            SELECT 1
+            FROM movie
+            WHERE movie.cover_image_id = music_album.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM series
+            WHERE series.cover_image_id = music_album.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM season
+            WHERE season.cover_image_id = music_album.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM music_album AS other
+            WHERE
+                other.cover_image_id = music_album.cover_image_id
+                AND other.music_album_id < music_album.music_album_id
+        )
+    );
+
+UPDATE music_group
+SET cover_image_id = NULL
+WHERE
+    cover_image_id IS NOT NULL
+    AND (
+        EXISTS (
+            SELECT 1
+            FROM movie
+            WHERE movie.cover_image_id = music_group.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM series
+            WHERE series.cover_image_id = music_group.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM season
+            WHERE season.cover_image_id = music_group.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM music_album
+            WHERE music_album.cover_image_id = music_group.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1
+            FROM music_group AS other
+            WHERE
+                other.cover_image_id = music_group.cover_image_id
+                AND other.music_group_id < music_group.music_group_id
+        )
+    );
+
+-- Ownership follows the scope: a placed asset belongs to the gallery owner,
+-- the playlist owner or the Root Admin for a catalogue cover.
+UPDATE resource
+SET
+    owner_id = (
+        SELECT gallery.user_id
+        FROM gallery_item
+        INNER JOIN gallery
+            ON gallery_item.gallery_id = gallery.gallery_id
+        WHERE
+            gallery_item.image_id = resource.entity_id
+            AND resource.kind = 'IMAGE'
+    )
+WHERE
+    kind = 'IMAGE'
+    AND EXISTS (
+        SELECT 1
+        FROM gallery_item
+        WHERE gallery_item.image_id = resource.entity_id
+    );
+
+UPDATE resource
+SET
+    owner_id = (
+        SELECT gallery.user_id
+        FROM gallery_item
+        INNER JOIN gallery
+            ON gallery_item.gallery_id = gallery.gallery_id
+        WHERE
+            gallery_item.video_id = resource.entity_id
+            AND resource.kind = 'VIDEO'
+    )
+WHERE
+    kind = 'VIDEO'
+    AND EXISTS (
+        SELECT 1
+        FROM gallery_item
+        WHERE gallery_item.video_id = resource.entity_id
+    );
+
+UPDATE resource
+SET
+    owner_id = (
+        SELECT music_playlist.user_id
+        FROM music_playlist
+        WHERE
+            music_playlist.cover_image_id = resource.entity_id
+            AND resource.kind = 'IMAGE'
+    )
+WHERE
+    kind = 'IMAGE'
+    AND EXISTS (
+        SELECT 1
+        FROM music_playlist
+        WHERE music_playlist.cover_image_id = resource.entity_id
+    );
+
+UPDATE resource
+SET owner_id = 0
+WHERE
+    kind = 'IMAGE'
+    AND (
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = resource.entity_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = resource.entity_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = resource.entity_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = resource.entity_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = resource.entity_id
+        )
+    );
+
+-- A file follows the owner of the typed asset that names it.
+UPDATE resource
+SET
+    owner_id = (
+        SELECT typed.owner_id
+        FROM resource AS typed
+        WHERE
+            typed.kind = 'IMAGE'
+            AND EXISTS (
+                SELECT 1
+                FROM image
+                WHERE
+                    image.image_id = typed.entity_id
+                    AND image.file_id = resource.entity_id
+            )
+        UNION ALL
+        SELECT typed.owner_id
+        FROM resource AS typed
+        WHERE
+            typed.kind = 'VIDEO'
+            AND EXISTS (
+                SELECT 1
+                FROM video
+                WHERE
+                    video.video_id = typed.entity_id
+                    AND video.file_id = resource.entity_id
+            )
+        UNION ALL
+        SELECT typed.owner_id
+        FROM resource AS typed
+        WHERE
+            typed.kind = 'AUDIO'
+            AND EXISTS (
+                SELECT 1
+                FROM audio
+                WHERE
+                    audio.audio_id = typed.entity_id
+                    AND audio.file_id = resource.entity_id
+            )
+        LIMIT 1
+    )
+WHERE kind = 'FILE';
+
+-- An asset's holder is set once and never moves to another holder. A
+-- move back to no holder is the detach path; a later re-adoption is allowed.
+CREATE TRIGGER tg_resource_asset_holder_is_immutable
+BEFORE UPDATE OF auth_parent_id ON resource
+FOR EACH ROW
+WHEN
+    old.auth_parent_id IS NOT NULL
+    AND new.auth_parent_id IS NOT NULL
+    AND new.auth_parent_id <> old.auth_parent_id
+    AND old.kind IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+BEGIN
+    SELECT RAISE(ABORT, 'an asset holder is immutable once set');
+END;
+
+-- Every catalogue cover image has exactly one referrer. The scope triggers
+-- already fix the scope; these close a second catalogue row naming it.
+CREATE TRIGGER tg_movie_cover_single_referrer_insert
+BEFORE INSERT ON movie
+FOR EACH ROW
+WHEN new.cover_image_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE
+                movie.cover_image_id = new.cover_image_id
+                AND movie.movie_id <> new.movie_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_movie_cover_single_referrer_update
+BEFORE UPDATE OF cover_image_id ON movie
+FOR EACH ROW
+WHEN
+    new.cover_image_id IS NOT NULL
+    AND new.cover_image_id IS NOT old.cover_image_id
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE
+                movie.cover_image_id = new.cover_image_id
+                AND movie.movie_id <> old.movie_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_series_cover_single_referrer_insert
+BEFORE INSERT ON series
+FOR EACH ROW
+WHEN new.cover_image_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE
+                series.cover_image_id = new.cover_image_id
+                AND series.series_id <> new.series_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_series_cover_single_referrer_update
+BEFORE UPDATE OF cover_image_id ON series
+FOR EACH ROW
+WHEN
+    new.cover_image_id IS NOT NULL
+    AND new.cover_image_id IS NOT old.cover_image_id
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE
+                series.cover_image_id = new.cover_image_id
+                AND series.series_id <> old.series_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_season_cover_single_referrer_insert
+BEFORE INSERT ON season
+FOR EACH ROW
+WHEN new.cover_image_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE
+                season.cover_image_id = new.cover_image_id
+                AND season.season_id <> new.season_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_season_cover_single_referrer_update
+BEFORE UPDATE OF cover_image_id ON season
+FOR EACH ROW
+WHEN
+    new.cover_image_id IS NOT NULL
+    AND new.cover_image_id IS NOT old.cover_image_id
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE
+                season.cover_image_id = new.cover_image_id
+                AND season.season_id <> old.season_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_music_album_cover_single_referrer_insert
+BEFORE INSERT ON music_album
+FOR EACH ROW
+WHEN new.cover_image_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE
+                music_album.cover_image_id = new.cover_image_id
+                AND music_album.music_album_id <> new.music_album_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_music_album_cover_single_referrer_update
+BEFORE UPDATE OF cover_image_id ON music_album
+FOR EACH ROW
+WHEN
+    new.cover_image_id IS NOT NULL
+    AND new.cover_image_id IS NOT old.cover_image_id
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE
+                music_album.cover_image_id = new.cover_image_id
+                AND music_album.music_album_id <> old.music_album_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE music_group.cover_image_id = new.cover_image_id
+        );
+END;
+
+CREATE TRIGGER tg_music_group_cover_single_referrer_insert
+BEFORE INSERT ON music_group
+FOR EACH ROW
+WHEN new.cover_image_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE
+                music_group.cover_image_id = new.cover_image_id
+                AND music_group.music_group_id <> new.music_group_id
+        );
+END;
+
+CREATE TRIGGER tg_music_group_cover_single_referrer_update
+BEFORE UPDATE OF cover_image_id ON music_group
+FOR EACH ROW
+WHEN
+    new.cover_image_id IS NOT NULL
+    AND new.cover_image_id IS NOT old.cover_image_id
+BEGIN
+    SELECT RAISE(ABORT, 'an image backs one catalogue cover')
+    WHERE
+        EXISTS (
+            SELECT 1 FROM movie
+            WHERE movie.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM series
+            WHERE series.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM season
+            WHERE season.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_album
+            WHERE music_album.cover_image_id = new.cover_image_id
+        )
+        OR EXISTS (
+            SELECT 1 FROM music_group
+            WHERE
+                music_group.cover_image_id = new.cover_image_id
+                AND music_group.music_group_id <> old.music_group_id
+        );
+END;
+
 -- Seeded role grants.
 INSERT INTO grant (
     principal_kind,

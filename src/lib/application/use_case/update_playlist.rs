@@ -13,7 +13,7 @@ use tracing::warn;
 use crate::application::port::{
     UpdatePlaylistCommand, UpdatePlaylistError, UpdatePlaylistResponse, UpdatePlaylistUseCase,
 };
-use crate::application::{FieldUpdate, cover_is_viewable};
+use crate::application::{CoverAttachError, FieldUpdate, attach_cover, cover_is_viewable};
 use crate::domain::model::{Action, MusicPlaylistError, MusicRecording, TrackIndex, Visibility};
 use crate::domain::port::{
     IdentityUnitOfWork, LibraryUnitOfWork, MusicAlbumRepository as _, MusicPlaylistFilter,
@@ -324,6 +324,19 @@ where
                         )));
                     }
                 }
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::MusicPlaylist, saved.id()),
+                    Some(saved.user_id()),
+                    saved.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => UpdatePlaylistError::InvalidCover,
+                    CoverAttachError::Unknown(source) => UpdatePlaylistError::Unknown(source),
+                })?;
 
                 Ok(UpdatePlaylistResponse::new(saved))
             }

@@ -509,6 +509,91 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_files_follows_the_typed_asset_holder() -> Result<(), Box<dyn Error>> {
+        // Arrange: the file is public and granted, but its holder is private.
+        let mut users = MockUserRepository::new();
+        let found = caller(4, Role::Standard)?;
+        users.expect_search().times(1).returning(move |_| {
+            let found = found.clone();
+            Box::pin(async move { Ok(vec![found]) })
+        });
+        let mut files = MockFileRepository::new();
+        let hidden = file(1, 3)?;
+        files
+            .expect_search()
+            .times(1)
+            .return_once(move |_| Box::pin(async move { Ok(vec![hidden]) }));
+        let mut resources = MockResourceRepository::new();
+        resources
+            .expect_search_many()
+            .times(1)
+            .return_once(|_, caller| {
+                let gallery = Resource::from_stored(
+                    3,
+                    ResourceKind::Gallery,
+                    3,
+                    Some(9),
+                    None,
+                    Visibility::Private,
+                );
+                let item = Resource::from_stored(
+                    4,
+                    ResourceKind::GalleryItem,
+                    4,
+                    None,
+                    Some(3),
+                    Visibility::Private,
+                );
+                let image = Resource::from_stored(
+                    5,
+                    ResourceKind::Image,
+                    19,
+                    Some(9),
+                    Some(4),
+                    Visibility::Private,
+                );
+                let file = Resource::from_stored(
+                    6,
+                    ResourceKind::File,
+                    1,
+                    Some(3),
+                    Some(5),
+                    Visibility::Public,
+                );
+                let grant = Grant::from_stored(
+                    1,
+                    Principal::User(caller.id()),
+                    6,
+                    ResourceRole::Downloader,
+                    ChildKind::All,
+                    GrantEffect::Allow,
+                );
+                let access =
+                    ResourceAccess::new(file, vec![image, item, gallery], vec![grant], Vec::new());
+                Box::pin(async move { Ok(vec![access]) })
+            });
+        let harness = harness(
+            users,
+            files,
+            MockImageRepository::new(),
+            MockAudioRepository::new(),
+            MockVideoRepository::new(),
+            resources,
+        );
+        let use_case: UseCase = ListFiles::new(Arc::clone(&harness.factory));
+
+        // Act
+        let response = use_case
+            .execute(ListFilesCommand::new(4, None, None, None))
+            .await?;
+
+        // Assert: the asset grant cannot substitute for its holder.
+        assert_eq!(response.total(), 0);
+        assert!(response.files().is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn list_files_unknown_caller_returns_no_such_caller() -> Result<(), Box<dyn Error>> {
         // Arrange
         let mut users = MockUserRepository::new();

@@ -782,7 +782,19 @@ def test_an_image_in_another_gallery_survives_under_account_zero(server: Sut, ro
     target_id, target_token = provision(server, root_token, name)
     file = upload(server, target_token, "shared.png", IMAGE_BYTES, IMAGE_CONTENT_TYPE)
     gallery = create_gallery(server, root_token, f"Shared {name}")
-    item = add_to_gallery(server, root_token, gallery, file["id"])
+    href = f"{server.href('permission')}/resource/GALLERY/{gallery['id']}"
+    visibility = json.loads(server.request("GET", href, token=root_token).content)["visibility"]
+    granted = server.request(
+        "PUT",
+        href,
+        token=root_token,
+        json={
+            "visibility": visibility,
+            "grants": [{"principal": {"kind": "USER", "id": target_id}, "role": "CONTRIBUTOR", "effect": "ALLOW"}],
+        },
+    )
+    assert granted.status_code == 200, f"contributor grant failed: {granted.status_code} {granted.text}"
+    item = add_to_gallery(server, target_token, gallery, file["id"])
 
     response = server.request("DELETE", f"{server.href('user')}/{target_id}", token=root_token)
 
@@ -868,8 +880,23 @@ def test_a_transferred_file_with_a_colliding_digest_stays_readable(server: Sut, 
     bobby_file = upload(server, bobby_token, "bobby.png", IMAGE_BYTES, IMAGE_CONTENT_TYPE)
     assert alice_file["id"] != bobby_file["id"]
     gallery = create_gallery(server, root_token, f"Digests {alice}")
-    add_to_gallery(server, root_token, gallery, alice_file["id"])
-    add_to_gallery(server, root_token, gallery, bobby_file["id"])
+    href = f"{server.href('permission')}/resource/GALLERY/{gallery['id']}"
+    visibility = json.loads(server.request("GET", href, token=root_token).content)["visibility"]
+    granted = server.request(
+        "PUT",
+        href,
+        token=root_token,
+        json={
+            "visibility": visibility,
+            "grants": [
+                {"principal": {"kind": "USER", "id": alice_id}, "role": "CONTRIBUTOR", "effect": "ALLOW"},
+                {"principal": {"kind": "USER", "id": bobby_id}, "role": "CONTRIBUTOR", "effect": "ALLOW"},
+            ],
+        },
+    )
+    assert granted.status_code == 200, f"contributor grant failed: {granted.status_code} {granted.text}"
+    add_to_gallery(server, alice_token, gallery, alice_file["id"])
+    add_to_gallery(server, bobby_token, gallery, bobby_file["id"])
 
     first = server.request("DELETE", f"{server.href('user')}/{alice_id}", token=root_token)
     second = server.request("DELETE", f"{server.href('user')}/{bobby_id}", token=root_token)

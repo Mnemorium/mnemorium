@@ -1,7 +1,7 @@
 //! The `UpdateMovie` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::{FieldUpdate, cover_is_viewable};
+use crate::application::{CoverAttachError, FieldUpdate, attach_cover, cover_is_viewable};
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
 use std::pin::Pin;
@@ -208,6 +208,19 @@ where
                     }
                 })?;
 
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::Movie, stored.id()),
+                    Some(0),
+                    cover_image_id,
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => UpdateMovieError::Conflict,
+                    CoverAttachError::Unknown(source) => UpdateMovieError::Unknown(source),
+                })?;
+
                 Ok(UpdateMovieResponse::new(stored))
             }
             .await;
@@ -401,6 +414,10 @@ mod tests {
                 resources
                     .expect_delete()
                     .returning(|_| Box::pin(async { Ok(true) }));
+                resources
+                    .expect_reassign_owner()
+                    .times(2)
+                    .returning(|_, _, _| Box::pin(async { Ok(true) }));
                 resources
             })(),
             movies,

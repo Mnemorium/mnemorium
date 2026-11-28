@@ -1,7 +1,7 @@
 //! The `CreateMovie` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::cover_is_viewable;
+use crate::application::{CoverAttachError, attach_cover, cover_is_viewable};
 use crate::domain::model::ChildKind;
 use std::future::Future;
 use std::pin::Pin;
@@ -216,6 +216,19 @@ where
                     })
                     .await
                     .map_err(|error| CreateMovieError::Unknown(error.into()))?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::Movie, stored.id()),
+                    Some(0),
+                    command.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => CreateMovieError::Conflict,
+                    CoverAttachError::Unknown(source) => CreateMovieError::Unknown(source),
+                })?;
 
                 Ok(CreateMovieResponse::new(stored, true))
             }

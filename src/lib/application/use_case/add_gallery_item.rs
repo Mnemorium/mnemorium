@@ -16,9 +16,9 @@ use crate::domain::model::{
 use crate::domain::port::{
     AssetUnitOfWork, FileFilter, FileRepository as _, GalleryFilter, GalleryItemFilter,
     GalleryRepository as _, IdentityUnitOfWork, ImageFilter, ImageRepository as _,
-    LibraryUnitOfWork, NewResource, RepositoryError, ResourceRepository as _, UnitOfWork as _,
-    UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork, VideoFilter,
-    VideoRepository as _,
+    LibraryUnitOfWork, NewResource, RepositoryError, ResourceFilter, ResourceRepository as _,
+    UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
+    VideoFilter, VideoRepository as _,
 };
 
 pub(crate) struct AddGalleryItem<F> {
@@ -150,15 +150,53 @@ where
                     })?;
                 let name = image_name.unwrap_or_else(|| file.path().to_owned());
 
-                authorize(
-                    &mut unit_of_work.resources(),
-                    &caller,
-                    ResourceRef::new(ResourceKind::File, file.id()),
-                    Action::View,
-                    None,
-                )
-                .await
-                .map_err(|_| AddGalleryItemError::NotOwnedMedia)?;
+                let (asset, asset_resource) = match media {
+                    GalleryItemMedia::Image(id) => {
+                        let address = ResourceRef::new(ResourceKind::Image, id);
+                        let found = unit_of_work
+                            .resources()
+                            .search(
+                                &ResourceFilter {
+                                    entity_id: Some(address.id()),
+                                    kind: Some(address.kind()),
+                                    ..ResourceFilter::default()
+                                },
+                                &caller,
+                            )
+                            .await
+                            .map_err(|error| AddGalleryItemError::Unknown(error.into()))?
+                            .into_iter()
+                            .next()
+                            .ok_or(AddGalleryItemError::NotOwnedMedia)?;
+                        (address, found)
+                    }
+                    GalleryItemMedia::Video(id) => {
+                        let address = ResourceRef::new(ResourceKind::Video, id);
+                        let found = unit_of_work
+                            .resources()
+                            .search(
+                                &ResourceFilter {
+                                    entity_id: Some(address.id()),
+                                    kind: Some(address.kind()),
+                                    ..ResourceFilter::default()
+                                },
+                                &caller,
+                            )
+                            .await
+                            .map_err(|error| AddGalleryItemError::Unknown(error.into()))?
+                            .into_iter()
+                            .next()
+                            .ok_or(AddGalleryItemError::NotOwnedMedia)?;
+                        (address, found)
+                    }
+                };
+
+                if asset_resource.resource().auth_parent_id().is_some() {
+                    return Err(AddGalleryItemError::AlreadyAssigned);
+                }
+                if asset_resource.resource().owner_id() != Some(caller.id()) {
+                    return Err(AddGalleryItemError::NotOwnedMedia);
+                }
 
                 let already_assigned = !unit_of_work
                     .galleries()
@@ -223,17 +261,9 @@ where
                     })
                     .await
                     .map_err(|error| AddGalleryItemError::Unknown(error.into()))?;
-                let asset = match media {
-                    GalleryItemMedia::Image(id) => ResourceRef::new(ResourceKind::Image, id),
-                    GalleryItemMedia::Video(id) => ResourceRef::new(ResourceKind::Video, id),
-                };
                 let attached = unit_of_work
                     .resources()
-                    .reassign_owner(
-                        asset,
-                        Some(file.user_id()),
-                        Some(item_resource.resource_id()),
-                    )
+                    .reassign_owner(asset, gallery.user_id(), Some(item_resource.resource_id()))
                     .await
                     .map_err(|error| AddGalleryItemError::Unknown(error.into()))?;
                 if !attached {
@@ -241,6 +271,16 @@ where
                         "the medium has no stored resource"
                     )));
                 }
+
+                unit_of_work
+                    .resources()
+                    .reassign_owner(
+                        ResourceRef::new(ResourceKind::File, file.id()),
+                        gallery.user_id(),
+                        Some(asset_resource.resource().resource_id()),
+                    )
+                    .await
+                    .map_err(|error| AddGalleryItemError::Unknown(error.into()))?;
 
                 gallery.touch(now);
                 unit_of_work

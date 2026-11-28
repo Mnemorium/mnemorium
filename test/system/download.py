@@ -21,6 +21,8 @@ VIEW_IMAGE_FILE = 16107
 STREAM_AUDIO_FILE = 16108
 STREAM_VIDEO_FILE = 16109
 REFUSAL_FILE = 16110
+DOWNLOAD_GALLERY = 16001
+AUDIO_ALBUM = 11003
 # An identifier no intake can mint within a suite run.
 UNKNOWN_FILE = 999_999_999
 
@@ -84,7 +86,7 @@ def test_image_content_decides_view(server: Sut, root_token: str) -> None:
     user_id, user = provision(server, root_token, f"download{next(_ACCOUNTS)}")
     granted = server.request(
         "PUT",
-        f"{server.href('permission')}/resource/FILE/{VIEW_IMAGE_FILE}",
+        f"{server.href('permission')}/resource/GALLERY/{DOWNLOAD_GALLERY}",
         token=root_token,
         json={
             "visibility": PRIVATE,
@@ -119,7 +121,7 @@ def test_audio_content_decides_stream(server: Sut, root_token: str) -> None:
     user_id, user = provision(server, root_token, f"download{next(_ACCOUNTS)}")
     granted = server.request(
         "PUT",
-        f"{server.href('permission')}/resource/FILE/{STREAM_AUDIO_FILE}",
+        f"{server.href('permission')}/resource/MUSIC_ALBUM/{AUDIO_ALBUM}",
         token=root_token,
         json={
             "visibility": PRIVATE,
@@ -154,7 +156,7 @@ def test_video_content_decides_stream(server: Sut, root_token: str) -> None:
     user_id, user = provision(server, root_token, f"download{next(_ACCOUNTS)}")
     granted = server.request(
         "PUT",
-        f"{server.href('permission')}/resource/FILE/{STREAM_VIDEO_FILE}",
+        f"{server.href('permission')}/resource/GALLERY/{DOWNLOAD_GALLERY}",
         token=root_token,
         json={
             "visibility": PRIVATE,
@@ -548,7 +550,7 @@ def test_a_visible_asset_whose_action_refuses_answers_forbidden(server: Sut, roo
     user_id, user = provision(server, root_token, f"download{next(_ACCOUNTS)}")
     granted = server.request(
         "PUT",
-        f"{server.href('permission')}/resource/FILE/{REFUSAL_FILE}",
+        f"{server.href('permission')}/resource/GALLERY/{DOWNLOAD_GALLERY}",
         token=root_token,
         json={
             "visibility": PRIVATE,

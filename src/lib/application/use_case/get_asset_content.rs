@@ -1474,18 +1474,26 @@ mod tests {
             (move || -> MockResourceRepository {
                 let mut resources = MockResourceRepository::new();
                 resources.expect_search().returning(|filter, _caller| {
+                    let holder = Resource::from_stored(
+                        2,
+                        ResourceKind::GalleryItem,
+                        1,
+                        None,
+                        None,
+                        Visibility::Public,
+                    );
                     let resource = Resource::from_stored(
                         1,
                         filter.kind.unwrap_or(ResourceKind::File),
                         filter.entity_id.unwrap_or_default(),
                         Some(99),
-                        None,
-                        Visibility::Public,
+                        Some(2),
+                        Visibility::Private,
                     );
                     Box::pin(async move {
                         Ok(vec![ResourceAccess::new(
                             resource,
-                            Vec::new(),
+                            vec![holder],
                             Vec::new(),
                             Vec::new(),
                         )])
@@ -1558,18 +1566,26 @@ mod tests {
             resources: (move || -> MockResourceRepository {
                 let mut resources = MockResourceRepository::new();
                 resources.expect_search().returning(|filter, _caller| {
+                    let holder = Resource::from_stored(
+                        2,
+                        ResourceKind::GalleryItem,
+                        1,
+                        None,
+                        None,
+                        Visibility::Public,
+                    );
                     let resource = Resource::from_stored(
                         1,
                         filter.kind.unwrap_or(ResourceKind::File),
                         filter.entity_id.unwrap_or_default(),
                         Some(99),
-                        None,
-                        Visibility::Public,
+                        Some(2),
+                        Visibility::Private,
                     );
                     Box::pin(async move {
                         Ok(vec![ResourceAccess::new(
                             resource,
-                            Vec::new(),
+                            vec![holder],
                             Vec::new(),
                             Vec::new(),
                         )])
@@ -1679,18 +1695,26 @@ mod tests {
             resources: (move || -> MockResourceRepository {
                 let mut resources = MockResourceRepository::new();
                 resources.expect_search().returning(|filter, _caller| {
+                    let holder = Resource::from_stored(
+                        2,
+                        ResourceKind::GalleryItem,
+                        1,
+                        None,
+                        None,
+                        Visibility::Public,
+                    );
                     let resource = Resource::from_stored(
                         1,
                         filter.kind.unwrap_or(ResourceKind::File),
                         filter.entity_id.unwrap_or_default(),
                         Some(99),
-                        None,
-                        Visibility::Public,
+                        Some(2),
+                        Visibility::Private,
                     );
                     Box::pin(async move {
                         Ok(vec![ResourceAccess::new(
                             resource,
-                            Vec::new(),
+                            vec![holder],
                             Vec::new(),
                             Vec::new(),
                         )])
@@ -1805,18 +1829,26 @@ mod tests {
             (move || -> MockResourceRepository {
                 let mut resources = MockResourceRepository::new();
                 resources.expect_search().returning(|filter, _caller| {
+                    let holder = Resource::from_stored(
+                        2,
+                        ResourceKind::GalleryItem,
+                        1,
+                        None,
+                        None,
+                        Visibility::Public,
+                    );
                     let resource = Resource::from_stored(
                         1,
                         filter.kind.unwrap_or(ResourceKind::File),
                         filter.entity_id.unwrap_or_default(),
                         Some(99),
-                        None,
-                        Visibility::Public,
+                        Some(2),
+                        Visibility::Private,
                     );
                     Box::pin(async move {
                         Ok(vec![ResourceAccess::new(
                             resource,
-                            Vec::new(),
+                            vec![holder],
                             Vec::new(),
                             Vec::new(),
                         )])

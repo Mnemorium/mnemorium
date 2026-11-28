@@ -1,7 +1,7 @@
 //! The `CreateMusicGroup` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::cover_is_viewable;
+use crate::application::{CoverAttachError, attach_cover, cover_is_viewable};
 use crate::domain::model::ChildKind;
 use std::future::Future;
 use std::pin::Pin;
@@ -163,6 +163,19 @@ where
                     })
                     .await
                     .map_err(|error| CreateMusicGroupError::Unknown(error.into()))?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::MusicGroup, created.id()),
+                    Some(0),
+                    command.cover_image_id(),
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => CreateMusicGroupError::InvalidCover,
+                    CoverAttachError::Unknown(source) => CreateMusicGroupError::Unknown(source),
+                })?;
 
                 Ok(CreateMusicGroupResponse::new(created))
             }

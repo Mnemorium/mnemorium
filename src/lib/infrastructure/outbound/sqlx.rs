@@ -270,29 +270,6 @@ mod test_helpers {
         .bind(cover_image_id)
         .execute(pool)
         .await?;
-        sqlx::query(
-            "INSERT INTO series (
-                series_id, name, plot, country_of_origin, first_air_date, cover_image_id
-             )
-             VALUES (1, 'Show', 'A plot', 'US', '1990-04-08', ?1)",
-        )
-        .bind(cover_image_id)
-        .execute(pool)
-        .await?;
-        sqlx::query(
-            "INSERT INTO season (season_id, series_id, season_index, cover_image_id)
-             VALUES (40, 1, 1, ?1)",
-        )
-        .bind(cover_image_id)
-        .execute(pool)
-        .await?;
-        sqlx::query(
-            "INSERT INTO music_album (music_album_id, name, release_date, cover_image_id, music_group_id)
-             VALUES (1, 'Album', '1990-04-08', ?1, 0)",
-        )
-        .bind(cover_image_id)
-        .execute(pool)
-        .await?;
         Ok(())
     }
 

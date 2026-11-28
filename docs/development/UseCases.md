@@ -517,10 +517,11 @@ Allow an authenticated user to append an image to a gallery they may contribute 
 1. The caller submits a request to add an image to a gallery.
 2. The system verifies the caller may contribute to the gallery.
 3. The system resolves the image and its backing file.
-4. The system verifies the caller may use the backing file.
+4. The system verifies the image is an orphan owned by the caller.
 5. The system verifies the image is not already in a gallery.
-6. The system appends the item at the next order position.
-7. The system returns the created item.
+6. The system appends the item at the next order position and makes the item the image's holder.
+7. The system transfers the image and its backing file to the gallery's owner.
+8. The system returns the created item.
 
 ##### Alternative flow
 
@@ -529,14 +530,14 @@ Allow an authenticated user to append an image to a gallery they may contribute 
   gallery.
 - 2b. No gallery matches the requested identifier; the system reports it as not found.
 - 3a. No image matches the requested identifier; the system rejects the request.
-- 4a. The caller may not use the backing file; the system rejects the request. A Standard User and an Admin use only the
-  files they own, while the Root Admin uses every file.
-- 5a. The image already belongs to a gallery; the system rejects the request.
+- 4a. The image is missing or the caller does not own the orphan; the system rejects the request and creates nothing,
+  including when an administrator names another caller's upload.
+- 5a. The image already has a holder; the system rejects the request and creates nothing.
 
 ##### Post condition(s)
 
 - The gallery holds the new item at the next order position.
-- The image belongs to this gallery.
+- The image's holder is this item, and the image and its backing file are owned by the gallery's owner.
 
 ---
 
@@ -660,10 +661,11 @@ Allow an authenticated user to append a video to a gallery they may contribute t
 1. The caller submits a request to add a video to a gallery.
 2. The system verifies the caller may contribute to the gallery.
 3. The system resolves the video and its backing file.
-4. The system verifies the caller may use the backing file.
+4. The system verifies the video is an orphan owned by the caller.
 5. The system verifies the video is not already in a gallery.
-6. The system appends the item at the next order position.
-7. The system returns the created item.
+6. The system appends the item at the next order position and makes the item the video's holder.
+7. The system transfers the video and its backing file to the gallery's owner.
+8. The system returns the created item.
 
 ##### Alternative flow
 
@@ -672,14 +674,14 @@ Allow an authenticated user to append a video to a gallery they may contribute t
   gallery.
 - 2b. No gallery matches the requested identifier; the system reports it as not found.
 - 3a. No video matches the requested identifier; the system rejects the request.
-- 4a. The caller may not use the backing file; the system rejects the request. A Standard User and an Admin use only the
-  files they own, while the Root Admin uses every file.
-- 5a. The video already belongs to a gallery; the system rejects the request.
+- 4a. The video is missing or the caller does not own the orphan; the system rejects the request and creates nothing,
+  including when an administrator names another caller's upload.
+- 5a. The video already has a holder; the system rejects the request and creates nothing.
 
 ##### Post condition(s)
 
 - The gallery holds the new item at the next order position.
-- The video belongs to this gallery.
+- The video's holder is this item, and the video and its backing file are owned by the gallery's owner.
 
 ---
 
@@ -847,6 +849,7 @@ Allow an authenticated user to create a playlist they own to collect and order m
 
 - name — the playlist name; required.
 - visibility — whether other users may read the playlist; optional, private by default.
+- cover — an image to store as the playlist cover; optional.
 
 ##### Pre condition(s)
 
@@ -863,17 +866,22 @@ Allow an authenticated user to create a playlist they own to collect and order m
 3. The system trims and validates the name.
 4. The system verifies the caller does not already own a playlist with the same name.
 5. The system creates the playlist owned by the caller, private unless requested otherwise.
-6. The system returns the created playlist.
+6. When the request names a cover image the caller may view, the system makes the playlist its holder and transfers the
+   image and its backing file to the playlist's owner.
+7. The system returns the created playlist.
 
 ##### Alternative flow
 
 - 3a. The name cannot be used: it is empty, only whitespace, or too long; the system rejects the request and creates
   nothing.
 - 4a. The caller already owns a playlist with the same name; the system rejects the request and creates nothing.
+- 6a. The cover is missing, unreadable, already fixed to a different scope, or already backs another cover; the system
+  rejects the request and creates nothing.
 
 ##### Post condition(s)
 
 - A playlist owned by the caller exists and holds no track.
+- A named cover image backs this playlist and is owned by the playlist's owner.
 
 ---
 
@@ -913,9 +921,10 @@ Allow an authenticated user to list the playlists they may see, read one playlis
    caller can read and returns the requested page. The Root Admin sees every playlist, and a narrowed or widened
    authority changes the set.
 3. The caller asks to read one specific playlist.
-4. The system verifies the playlist exists and the caller can read it, and returns its metadata and tracks in order.
-5. The caller requests one track of the playlist by its position.
-6. The system verifies the playlist and the position, and returns the track.
+4. The system verifies the playlist exists and the caller can read it, and returns its metadata and the caller's
+   readable tracks, re-indexed from zero in ascending order.
+5. The caller requests one track of the playlist by its returned position.
+6. The system verifies the playlist and the position, and returns the track when the caller may read the recording.
 
 ##### Alternative flow
 
@@ -924,12 +933,14 @@ Allow an authenticated user to list the playlists they may see, read one playlis
 - 3a. The playlist reference is not valid; the system rejects the request.
 - 3b. No playlist matches the reference, or the caller cannot read it; the system reports it as not found and does not
   distinguish the two cases.
+- 4a. The playlist sequences a recording the caller may not read; the recording is absent from the returned tracks and
+  from the reported track count.
 - 5a. The track position is not valid; the system rejects the request.
-- 5b. The playlist has no track at the requested position; the system reports it as not found.
+- 5b. The playlist has no readable track at the requested position; the system reports it as not found.
 
 ##### Post condition(s)
 
-- The caller is shown the requested playlists, playlist, or track.
+- The caller is shown the requested playlists, or the playlist's readable track subset and the requested readable track.
 
 ---
 
@@ -950,6 +961,7 @@ playlist to append a track.
 - playlist — the playlist to update; required.
 - name — the new playlist name; optional.
 - visibility — the new visibility; optional.
+- cover — the image to store as the playlist cover, or none to clear it; optional.
 - track — a recording to append in the same request; optional.
 
 ##### Pre condition(s)
@@ -967,7 +979,9 @@ playlist to append a track.
 3. The system verifies the caller may manage the playlist's metadata, which the owner and the Root Admin may, and may
    moderate its tracks when the request appends one.
 4. The system validates the new name and its per-owner uniqueness, when present.
-5. The system stores the changes, advances the last-modified time and returns the updated playlist.
+5. When the request names a cover the caller may view, the system makes the playlist its holder and transfers the image
+   and its backing file to the playlist's owner.
+6. The system stores the changes, advances the last-modified time and returns the updated playlist.
 
 ##### Alternative flow
 
@@ -979,10 +993,13 @@ playlist to append a track.
 - 4a. The name cannot be used: it is empty, whitespace only or too long; the system rejects the request and applies
   nothing.
 - 4b. The name is already used by another playlist the caller owns; the system rejects the request and applies nothing.
+- 5a. The named cover is unreadable, already fixed to a different scope, or already backs another cover; the system
+  rejects the request and applies nothing.
 
 ##### Post condition(s)
 
 - The playlist carries the requested changes, and its last-modified time has advanced.
+- A named cover image backs this playlist and is owned by the playlist's owner.
 
 ---
 

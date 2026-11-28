@@ -314,33 +314,43 @@ where
                             .reassign_owner(file.id(), 0)
                             .await
                             .map_err(|error| DeleteUserError::Unknown(error.into()))?;
-                        // important: The resource follows the file: its owner becomes the
-                        // Root Admin and its authorization parent is reparented
-                        // off the deleted account's tree, or deleting that
-                        // account would cascade the resource away with it.
-                        let root_resource_id = unit_of_work
-                            .resources()
-                            .search(
-                                &ResourceFilter {
-                                    entity_id: Some(0),
-                                    kind: Some(ResourceKind::User),
-                                    ..ResourceFilter::default()
-                                },
-                                &caller,
-                            )
-                            .await
-                            .map_err(|error| DeleteUserError::Unknown(error.into()))?
-                            .first()
-                            .map(|access| access.resource().resource_id());
-                        unit_of_work
-                            .resources()
-                            .reassign_owner(
-                                ResourceRef::new(ResourceKind::File, file.id()),
-                                Some(0),
-                                root_resource_id,
-                            )
-                            .await
-                            .map_err(|error| DeleteUserError::Unknown(error.into()))?;
+                        let asset_address = if let Some(image) = image_row.as_ref() {
+                            Some(ResourceRef::new(ResourceKind::Image, image.id()))
+                        } else if let Some(video) = video_row.as_ref() {
+                            Some(ResourceRef::new(ResourceKind::Video, video.id()))
+                        } else {
+                            audio_row
+                                .as_ref()
+                                .map(|audio| ResourceRef::new(ResourceKind::Audio, audio.id()))
+                        };
+                        let asset_owner = match asset_address {
+                            None => None,
+                            Some(address) => unit_of_work
+                                .resources()
+                                .search(
+                                    &ResourceFilter {
+                                        entity_id: Some(address.id()),
+                                        kind: Some(address.kind()),
+                                        ..ResourceFilter::default()
+                                    },
+                                    &caller,
+                                )
+                                .await
+                                .map_err(|error| DeleteUserError::Unknown(error.into()))?
+                                .first()
+                                .and_then(|access| access.resource().owner_id()),
+                        };
+                        if asset_owner == Some(target.id()) {
+                            unit_of_work
+                                .resources()
+                                .reassign_owner(
+                                    ResourceRef::new(ResourceKind::File, file.id()),
+                                    Some(0),
+                                    None,
+                                )
+                                .await
+                                .map_err(|error| DeleteUserError::Unknown(error.into()))?;
+                        }
                     } else {
                         if let Some(image) = image_row.as_ref() {
                             unit_of_work
@@ -1133,7 +1143,11 @@ mod tests {
                         .kind
                         .unwrap_or(crate::domain::model::ResourceKind::Library),
                     filter.entity_id.unwrap_or_default(),
-                    Some(user_id),
+                    if filter.kind == Some(crate::domain::model::ResourceKind::Image) {
+                        Some(9)
+                    } else {
+                        Some(user_id)
+                    },
                     None,
                     crate::domain::model::Visibility::Private,
                 );
@@ -1202,10 +1216,7 @@ mod tests {
         })();
         resources
             .expect_reassign_owner()
-            .times(1)
-            .withf(|address, owner, _| {
-                address.kind() == ResourceKind::File && address.id() == 1 && *owner == Some(0)
-            })
+            .times(0)
             .returning(|_, _, _| Box::pin(async { Ok(true) }));
         resources
             .expect_delete()

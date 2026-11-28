@@ -475,9 +475,11 @@ The `gallery_item` entity stores either an `image` or a `video`, never both (`ch
 unique indexes, `uq_gallery_item_image_id` and `uq_gallery_item_video_id`, keep a media row in at most one gallery item,
 and `UNIQUE(gallery_id, item_index)` keeps the item order unique within a gallery. A `USER` image has exactly one
 referrer: `uq_gallery_item_image_id`, `uq_music_playlist_cover_image_id` and the scope triggers reject a second gallery
-item, a second playlist cover, or a gallery item and a playlist cover sharing the image, while a `LIBRARY` image is
-shared freely by catalogue covers. `ON DELETE CASCADE` is limited to one bounded context (`PERS-020`); the cross-context
-`file` foreign keys on `image` and `video` do not cascade.
+item, a second playlist cover, or a gallery item and a playlist cover sharing the image. A `LIBRARY` image also backs
+one catalogue cover: `tg_<table>_cover_single_referrer_insert` and `tg_<table>_cover_single_referrer_update` on `movie`,
+`series`, `season`, `music_album` and `music_group` reject a second catalogue row naming the image. `ON DELETE CASCADE`
+is limited to one bounded context (`PERS-020`); the cross-context `file` foreign keys on `image` and `video` do not
+cascade.
 
 ## Removal cascade
 
@@ -506,12 +508,15 @@ graph and seeds the role grants.
   address, a nullable `owner_id`, a nullable `auth_parent_id` and a `visibility`. `(kind, entity_id)` is unique; the
   kind and visibility are constrained to the catalog; a resource cannot parent itself; a `USER` resource carries no
   owner and a catalogue resource carries no owner (`chk_resource_user_has_no_owner`,
-  `chk_resource_catalogue_has_no_owner`). A gallery, a playlist and a typed asset carry their user as owner; the
-  `Instance`, `Library`, `Catalogue`, the four creation surfaces and every catalogue resource carry none.
-- **`resource_relation`** holds the containment and reference edges (`ALBUM_MEMBER`, `PLAYLIST_ENTRY`, `GROUP_MEMBER`)
-  with an optional `position`, keyed by `(from_resource_id, to_resource_id, kind)`. A partial unique index on
-  `(from_resource_id, kind, position)` makes an order unique, and a self-edge is rejected. The edge lends read actions
-  only and never becomes an authorization parent.
+  `chk_resource_catalogue_has_no_owner`). A gallery and a playlist carry their user as owner; a placed typed asset
+  carries its **Asset scope** owner (the **Root Admin** for `LIBRARY`, the owning user for `USER`); an orphan upload
+  carries its uploader. The `Instance`, `Library`, `Catalogue`, the four creation surfaces and every catalogue resource
+  carry none.
+- **`resource_relation`** holds the containment, reference and credit edges (`ALBUM_MEMBER`, `PLAYLIST_ENTRY`,
+  `GROUP_MEMBER`) with an optional `position`, keyed by `(from_resource_id, to_resource_id, kind)`. A partial unique
+  index on `(from_resource_id, kind, position)` makes an order unique, and a self-edge is rejected. `ALBUM_MEMBER` is
+  containment and lends read actions; `PLAYLIST_ENTRY` and `GROUP_MEMBER` lend nothing. No edge becomes an authorization
+  parent.
 - **`grant`** holds one row per grant: `principal_kind` (`USER` or `ROLE`), the user identifier or the role, the
   addressed `resource_id`, a resource role, a `child_kind` and an `effect` (`ALLOW` or `DENY`). `Owner` is allowed only
   for a role principal, `ChildKind::Admin` is never grantable, and the principal/effect pair is unique through the
@@ -521,14 +526,18 @@ graph and seeds the role grants.
 The `auth_parent_id` column is the only inheritance edge. A write rejects a cycle and a chain deeper than 32 in the same
 transaction as the assignment; the decision walks at most 32 edges. The backfill runs in this order: the `Instance`,
 `Library` and `Catalogue` singletons and the four creation surfaces; one row per existing gallery, playlist, user,
-upload, typed asset and file; the album, playlist and group relations; the `Standard` and `Admin` role grants. No stored
-override is translated, because an `ALL`/`LISTED`/`OWNED`/`NONE` scope has no faithful grant equivalent and the project
-is pre-release (`REQ-AUTHORIZATION-037`).
+upload, typed asset and file, with each placed asset parented to its referrer and owned by its scope owner; the album,
+playlist and group relations; the `Standard` and `Admin` role grants. No stored override is translated, because an
+`ALL`/`LISTED`/`OWNED`/`NONE` scope has no faithful grant equivalent and the project is pre-release
+(`REQ-AUTHORIZATION-037`).
 
-Two triggers keep the entity flag and the decision on one fact: `tg_resource_visibility_gallery` and
+Three trigger groups keep the structural invariants: `tg_resource_visibility_gallery` and
 `tg_resource_visibility_music_playlist` mirror `resource.visibility` into `gallery.is_public` and
 `music_playlist.is_public` when a visibility update lands, so the representation and the listing filter follow a change
-made through the permission API. The seeded default gallery (`gallery_id = 0`) keeps its immutable `PUBLIC` flag.
+made through the permission API; `tg_resource_asset_holder_is_immutable` rejects an asset moving from one non-null
+authorization parent to another, allowing `NULL` to holder adoption and holder to `NULL` detach; and the catalogue
+single-referrer triggers reject a second cover row naming one image. The seeded default gallery (`gallery_id = 0`) keeps
+its immutable `PUBLIC` flag.
 
 A decision reads the resource, its authorization-parent chain and the matching grants in one read transaction; a storage
 error, a malformed row or a missing resource denies. A listing reads the caller's grants once and filters the page

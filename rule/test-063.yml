@@ -1,0 +1,30 @@
+---
+id: test-063
+language: Python
+# Extraction only: the check compares each extracted module path against the
+# surface's own file stems, which no ast-grep pattern can enumerate. `hint`
+# keeps `scan_json` streaming the matches instead of reporting them as errors.
+severity: hint
+message: >-
+  extract the module path of every `import` and `from … import` statement, and
+  the names a from-import brings in, for TEST-063
+files:
+  - test/system/*.py
+rule:
+  any:
+    # `from <module> import …`: $MODULE is the module path — `gallery` in
+    # `from gallery import x`, `gallery.sub` in `from gallery.sub import x`,
+    # `.gallery` in `from .gallery import x` and `.` in `from . import gallery`.
+    # `$$$NAMES` is the import list, which the check needs when the module path
+    # is only the relative prefix and the imported names are the siblings.
+    - pattern: from $MODULE import $$$NAMES
+    # `import <module path>` and `import <module path> as <alias>`: every dotted
+    # module path matches on its own, so `import gallery, os` yields one match
+    # per module. The alias wrapper sits between the path and the statement at
+    # `import gallery as g`, hence `stopBy: end`.
+    - all:
+        - kind: dotted_name
+        - pattern: $MODULE
+        - inside:
+            kind: import_statement
+            stopBy: end

@@ -106,6 +106,10 @@ VALUES
 (
     11113, 'system/episode.mp4', 10000, 1,
     'video/mp4', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
+),
+(
+    11114, 'system/asset-grant-cover.png', 0, 0,
+    'image/png', 0, '2020-01-01 00:00:00', 'SCANNED', NULL
 );
 
 INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
@@ -122,7 +126,8 @@ VALUES
 ('FILE', 11110, 10000, NULL, 'PUBLIC'),
 ('FILE', 11111, 10000, NULL, 'PUBLIC'),
 ('FILE', 11112, 10000, NULL, 'PUBLIC'),
-('FILE', 11113, 10000, NULL, 'PUBLIC')
+('FILE', 11113, 10000, NULL, 'PUBLIC'),
+('FILE', 11114, 0, NULL, 'PUBLIC')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO image (
@@ -148,7 +153,8 @@ VALUES
 ),
 (11208, 'playlist-cleared.png', 64, 64, 'SQUARE', '2020-01-01', 'USER', 11108),
 (11209, 'gallery-media.png', 64, 64, 'SQUARE', '2020-01-01', 'USER', 11109),
-(11210, 'library-cover.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 11110);
+(11210, 'library-cover.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 11110),
+(11214, 'asset-grant-cover.png', 64, 64, 'SQUARE', '2020-01-01', NULL, 11114);
 
 INSERT INTO audio (
     audio_id,
@@ -319,6 +325,7 @@ VALUES
 ('IMAGE', 11208, 10000, NULL, 'PRIVATE'),
 ('IMAGE', 11209, 10000, NULL, 'PRIVATE'),
 ('IMAGE', 11210, 10000, NULL, 'PRIVATE'),
+('IMAGE', 11214, 0, NULL, 'PRIVATE'),
 ('AUDIO', 11211, 10000, NULL, 'PRIVATE'),
 ('AUDIO', 11212, 10000, NULL, 'PRIVATE'),
 ('VIDEO', 11213, 10000, NULL, 'PRIVATE');
@@ -334,3 +341,70 @@ SELECT
     'PRIVATE' AS visibility
 FROM resource
 WHERE kind = 'GALLERY' AND entity_id = 11012;
+
+-- The catalogue children the create use cases write: the medium, recordings,
+-- season and episode that hold their typed assets.
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'MUSIC_MEDIUM' AS kind,
+    11005 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'MUSIC_ALBUM' AND entity_id = 11003;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'MUSIC_RECORDING' AS kind,
+    recording.recording_id AS entity_id,
+    NULL AS owner_id,
+    resource.resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM (
+    SELECT 11007 AS recording_id
+    UNION ALL
+    SELECT 11017 AS recording_id
+) AS recording
+INNER JOIN resource
+    ON kind = 'MUSIC_MEDIUM' AND entity_id = 11005;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'SEASON' AS kind,
+    11015 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'SERIES' AND entity_id = 11014;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'EPISODE' AS kind,
+    11016 AS entity_id,
+    NULL AS owner_id,
+    resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource
+WHERE kind = 'SEASON' AND entity_id = 11015;
+
+-- A legacy grant naming an asset: the asset gate ignores it, so a cover write
+-- that names this image still refuses even though the caller holds the grant.
+INSERT INTO grant (
+    principal_kind,
+    principal_id,
+    resource_id,
+    role,
+    child_kind,
+    effect
+)
+SELECT
+    'USER' AS principal_kind,
+    10000 AS principal_id,
+    resource_id,
+    'VIEWER' AS role,
+    'ALL' AS child_kind,
+    'ALLOW' AS effect
+FROM resource
+WHERE kind = 'IMAGE' AND entity_id = 11214;

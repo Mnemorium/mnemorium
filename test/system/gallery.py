@@ -1,23 +1,21 @@
 """Black-box proof of the `gallery` capability."""
 
 import json
-import struct
 import time
-import zlib
-from itertools import count
 
 import pytest
 from conftest import (
-    FIXTURE_DIRECTORY,
     SEED_MEDIA_DIRECTORY,
     add_to_gallery,
     auth_path,
     create_gallery,
+    image_file,
     linked_id,
     login,
     provision,
     start_instance,
     upload,
+    video_file,
 )
 from harness import (
     ROOT_ADMIN_USERNAME,
@@ -28,50 +26,11 @@ from labels import TestType, business_rule, negative, positive, scenario, securi
 from mnemorium_client.api.identity import get_permission_summary
 from mnemorium_client.models import GetPermissionSummaryAction, GetPermissionSummaryResourceKind
 
-IMAGE_CONTENT_TYPE = "image/png"
-VIDEO_CONTENT_TYPE = "video/mp4"
-
 # The seeded default gallery: ownerless, public and never deletable.
 DEFAULT_GALLERY_ID = 0
 
 # An identifier no gallery, item or medium ever carries.
 UNKNOWN_ID = 999_999_999
-
-# Each generated medium must carry distinct bytes: upload completion deduplicates
-# by integrity hash, so identical bytes would reuse a file and its typed row.
-_NONCE = count(time.time_ns() & 0xFFFFFF)
-
-
-def _png(width: int, height: int) -> bytes:
-    """Build a minimal valid, unique RGB PNG of the given dimensions."""
-    nonce = next(_NONCE)
-    colour = bytes([nonce & 0xFF, (nonce >> 8) & 0xFF, (nonce >> 16) & 0xFF])
-
-    def chunk(chunk_type: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    scanline = b"\x00" + colour * width
-    pixels = zlib.compress(scanline * height)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
-
-
-def _video() -> bytes:
-    """Return the fixture's bytes with a unique trailing `free` box the probe ignores."""
-    padding = struct.pack(">I", next(_NONCE))
-    return (FIXTURE_DIRECTORY / "clip.mp4").read_bytes() + struct.pack(">I", 8 + len(padding)) + b"free" + padding
-
-
-def image_file(server: Sut, token: str, name: str, dimensions: tuple[int, int] = (4, 3)) -> dict:
-    """Upload one image and return its file representation."""
-    width, height = dimensions
-    return upload(server, token, name, _png(width, height), IMAGE_CONTENT_TYPE)
-
-
-def video_file(server: Sut, token: str, name: str = "clip.mp4") -> dict:
-    """Upload one video and return its file representation."""
-    return upload(server, token, name, _video(), VIDEO_CONTENT_TYPE)
 
 
 def create_gallery_response(server: Sut, token: str, name: str, is_public: bool = False):
@@ -722,7 +681,7 @@ def test_a_denied_gallery_surface_refuses_creation(server: Sut, root_token: str)
 @scenario("SCN-AUTHORIZATION-002-D")
 def test_a_gallery_item_image_and_file_follow_the_item(server: Sut, root_token: str) -> None:
     """An image follows its gallery item, and the file follows the image."""
-    gallery = create_gallery(server, root_token, f"Auth Gallery {next(_NONCE)}")
+    gallery = create_gallery(server, root_token, f"Auth Gallery {time.time_ns()}")
     file = upload(server, root_token, "auth-image.png", (SEED_MEDIA_DIRECTORY / "file-linked.png").read_bytes())
     item = add_to_gallery(server, root_token, gallery, file["id"])
 

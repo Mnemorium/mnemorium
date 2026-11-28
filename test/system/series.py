@@ -26,12 +26,12 @@ from conftest import (
     add_to_gallery,
     auth_path,
     create_gallery,
+    image_file,
     login,
     provision,
     start_instance,
     upload,
 )
-from gallery import image_file
 from harness import (
     ROOT_ADMIN_USERNAME,
     Sut,

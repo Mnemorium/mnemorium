@@ -25,7 +25,7 @@ INSERT INTO music_album (
     cover_image_id,
     music_group_id
 )
-VALUES (9001, 'Seed Album', '2020-01-01', 'STUDIO', 9001, 9001);
+VALUES (9001, 'Seed Album', '2020-01-01', 'STUDIO', 9004, 9001);
 
 INSERT INTO music_album_group (music_album_id, music_group_id) VALUES (
     9001, 9001

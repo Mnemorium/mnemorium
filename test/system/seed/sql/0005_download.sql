@@ -96,8 +96,8 @@ VALUES
 (16201, 'download-image.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 16101),
 (16204, 'holiday.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 16104),
 (16205, 'odd "name".png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 16105),
-(16206, 'view-image.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 16107),
-(16209, 'refusal.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 16110);
+(16206, 'view-image.png', 64, 64, 'SQUARE', '2020-01-01', NULL, 16107),
+(16209, 'refusal.png', 64, 64, 'SQUARE', '2020-01-01', NULL, 16110);
 
 INSERT INTO audio (
     audio_id,
@@ -127,7 +127,7 @@ INSERT INTO video (
 )
 VALUES
 (16203, 200.0, 'H264', 2, 16, 16, 'YCbCr', 'PROGRESSIVE', 'LIBRARY', 16103),
-(16208, 200.0, 'H264', 2, 16, 16, 'YCbCr', 'PROGRESSIVE', 'LIBRARY', 16109);
+(16208, 200.0, 'H264', 2, 16, 16, 'YCbCr', 'PROGRESSIVE', NULL, 16109);
 
 INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
 VALUES
@@ -140,3 +140,63 @@ VALUES
 ('AUDIO', 16207, 10000, NULL, 'PRIVATE'),
 ('VIDEO', 16208, 10000, NULL, 'PRIVATE'),
 ('IMAGE', 16209, 10000, NULL, 'PRIVATE');
+
+-- A private gallery holds two images and a video, and a public album holds
+-- the audio, so a grant on a non-asset holder admits the content.
+INSERT INTO gallery (
+    gallery_id, name, created_at, last_modified_at, is_public, user_id
+)
+VALUES (
+    16001, 'Download Gallery', '2020-01-01 00:00:00',
+    '2020-01-01 00:00:00', 0, 10000
+);
+
+INSERT INTO gallery_item (
+    gallery_item_id, gallery_id, image_id, video_id, item_index
+)
+VALUES
+(16001, 16001, 16206, NULL, 0),
+(16002, 16001, NULL, 16208, 1),
+(16003, 16001, 16209, NULL, 2);
+
+INSERT INTO music_recording (music_recording_id, name, isrc_code, audio_id)
+VALUES (16001, 'download-stream-audio.flac', NULL, 16207);
+
+INSERT INTO music_track (
+    track_index,
+    music_playlist_id,
+    music_medium_id,
+    music_recording_id
+)
+VALUES (3, NULL, 11005, 16001);
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+VALUES
+('GALLERY', 16001, 10000, 2, 'PRIVATE');
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'GALLERY_ITEM' AS kind,
+    item.entity_id,
+    NULL AS owner_id,
+    gallery.resource_id AS auth_parent_id,
+    'PRIVATE' AS visibility
+FROM (
+    SELECT 16001 AS entity_id
+    UNION ALL
+    SELECT 16002
+    UNION ALL
+    SELECT 16003
+) AS item
+INNER JOIN resource AS gallery
+    ON gallery.kind = 'GALLERY' AND gallery.entity_id = 16001;
+
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'MUSIC_RECORDING' AS kind,
+    16001 AS entity_id,
+    NULL AS owner_id,
+    medium.resource_id AS auth_parent_id,
+    'PUBLIC' AS visibility
+FROM resource AS medium
+WHERE medium.kind = 'MUSIC_MEDIUM' AND medium.entity_id = 11005;

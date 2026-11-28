@@ -2575,36 +2575,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn library_cover_is_shared_by_two_albums() -> Result<(), Box<dyn Error>> {
+    async fn a_library_cover_backs_one_album() -> Result<(), Box<dyn Error>> {
         // Arrange
         let pool = in_memory_pool().await?;
         seed_media(&pool).await?;
-
-        // Act
         sqlx::query(
             "INSERT INTO music_album (music_album_id, name, release_date, cover_image_id, music_group_id)
              VALUES (1, 'First', '1990-04-08', 1, 0)",
         )
         .execute(&pool)
         .await?;
-        sqlx::query(
+
+        // Act: a second album names the same image.
+        let second = sqlx::query(
             "INSERT INTO music_album (music_album_id, name, release_date, cover_image_id, music_group_id)
              VALUES (2, 'Second', '1990-04-08', 1, 0)",
         )
         .execute(&pool)
-        .await?;
+        .await
+        .map_err(RepositoryError::from);
 
-        // Assert
-        let covers: Vec<Option<i64>> = sqlx::query_scalar(
-            "SELECT cover_image_id FROM music_album WHERE music_album_id <> 0 ORDER BY music_album_id",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(
-            covers,
-            vec![Some(1), Some(1)],
-            "a LIBRARY image may back several covers"
-        );
+        // Assert: the first album keeps the image and the second refuses.
+        let kept: Option<i64> =
+            sqlx::query_scalar("SELECT cover_image_id FROM music_album WHERE music_album_id = 1")
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(kept, Some(1));
+        assert!(matches!(second, Err(RepositoryError::Conflict)));
         Ok(())
     }
 }

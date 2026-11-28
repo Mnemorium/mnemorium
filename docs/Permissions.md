@@ -13,8 +13,12 @@ per-user permission override: a grant names a **principal**, a **resource** and 
 
 Every authorizable entity is a resource. Each resource has exactly one **authorization parent** (a solid arrow), which
 is the only edge that inherits a full resource role. `AlbumMember`, `PlaylistEntry` and `GroupMember` are **resource
-relations** (dashed arrows): they contain or reference content and lend read access, but they never become an
-authorization parent.
+relations** (dashed arrows). `AlbumMember` is a containment edge and may lend read access; `PlaylistEntry` and
+`GroupMember` are reference and credit edges and lend nothing. No relation ever becomes an authorization parent.
+
+A typed asset (`Image`, `Video`, `Audio`, `File`) is readable only through its **holder**, which is its authorization
+parent: the film, show, season, album, gallery item, playlist, recording or typed asset that names it. A grant naming
+the asset itself grants nothing, and the asset's own visibility is not consulted.
 
 ```plantuml
 @startuml
@@ -75,9 +79,11 @@ end note
 
 A typed asset attaches to the resource it belongs to: a film's video and artwork to the film, an episode's video to the
 episode, an album's artwork to the album, a playlist's cover to the playlist, a recording's audio to the recording. The
-diagram shows the common cases; each resource still has exactly one solid parent. Naming an asset in a write needs
-`View` on that asset as well as the action that admits the container write, so a caller may attach only the artwork it
-could read.
+diagram shows the common cases; each resource still has exactly one solid parent, and an asset's holder is set once and
+never moves to another holder. An upload is an **orphan** owned by its uploader until it is adopted; adoption sets the
+holder and transfers ownership to the scope owner. Naming an asset in a write needs `View` on that asset as well as the
+action that admits the container write, so a caller may attach only the artwork it could read. A catalogue cover image
+backs exactly one catalogue resource, and a `USER` image backs one gallery item or one playlist cover.
 
 ### Creation surfaces
 
@@ -94,21 +100,27 @@ parent one:
 The surface carries the `CreateChild` grant; the created child's authorization parent is the surface's parent. A surface
 therefore never appears in the resource tree above, and it never reaches the content it admits.
 
-### Relations lend read access
+### Containment lends read access; reference and credit edges do not
 
-A relation lends `Discover`, `ViewMetadata`, `View` and `Stream` from its container to its target and the target's
-descendants along the authorization-parent chain when the caller holds that action on the container. It never lends
-`Download`, `CreateChild`, `EditMetadata`, `ReplaceMedia`, `Share`, `ManagePermissions` or `Delete`. A matching `Deny`
-still wins.
+`AlbumMember` is containment. It lends `Discover`, `ViewMetadata`, `View` and `Stream` from its album to its target and
+the target's authorization-parent descendants when the caller holds that action on the album. It never lends `Download`,
+`CreateChild`, `EditMetadata`, `ReplaceMedia`, `Share`, `ManagePermissions` or `Delete`. A matching `Deny` still wins.
+
+`PlaylistEntry` and `GroupMember` are reference and credit edges. They lend nothing: a playlist no longer makes an
+unreadable recording readable, and a group no longer lends read to its albums.
 
 In practice:
 
-- A caller who may view a playlist can listen to every recording in it, even when the recording's own album is not
-  shared with the caller.
-- The same caller cannot edit, delete or re-share those recordings through the playlist.
+- A caller who may view a playlist sees only the tracks the playlist owner may read, and reading the playlist never
+  grants a recording the caller cannot read through its own holder.
 - A caller who may view an album can read and stream its `AlbumMember` recordings.
-- A caller who may view a music group can read its `GroupMember` albums.
-- A deny on the recording itself still blocks the listen, whatever the playlist lends.
+- A caller who may view a music group reads the group itself and only the albums it may read through their own holder.
+- A deny on the recording or its holder still blocks the listen, whatever an album membership lends.
+
+A playlist stores only recordings its owner may read. A permission, deny, visibility, role or placement change that
+removes that access removes the affected playlist tracks in the same transaction, advances the playlist's last-modified
+time and compacts the remaining indices. No background pass repairs a playlist. A public playlist may therefore show a
+viewer fewer tracks than its owner sees.
 
 ## Principals and grants
 
@@ -129,7 +141,9 @@ Grant {
 
 Grants are not time-limited in this version. A role grant is seeded by the migration and cannot be edited through HTTP;
 the permission API edits user and per-resource grants. A user grant may not name `Owner` or `ManagePermissions`; a
-seeded role grant may carry `Owner`. The root is implicit and never stored, and a grant naming the root is refused.
+seeded role grant may carry `Owner`. The root is implicit and never stored, and a grant naming the root is refused. A
+grant naming an asset kind (`IMAGE`, `VIDEO`, `AUDIO` or `FILE`) is refused with `422 Unprocessable Content` and stores
+nothing: only the asset's holder decides.
 
 ## Actions and resource roles
 
@@ -176,16 +190,22 @@ Visibility is a coarse resource-level grant, not a second permission system.
 | `Public`     | The `Viewer` actions; download, edit, share and delete need a grant |
 
 No visibility implies `Download`, `EditMetadata`, `Share` or `Delete`. Visibility is not inherited: a `Private`
-recording inside a `Public` album stays private unless a grant or a relation lends access. A `Deny` beats visibility.
-`Public` applies to authenticated callers until an anonymous route exists. A gallery's and a playlist's `is_public`
-representation mirrors the stored visibility: changing it through the permission endpoint moves both, except for the
-seeded default gallery, whose flag stays fixed.
+recording inside a `Public` album stays private unless the caller holds `View` on the recording's holder. A `Deny` beats
+visibility. `Public` applies to authenticated callers until an anonymous route exists. A gallery's and a playlist's
+`is_public` representation mirrors the stored visibility: changing it through the permission endpoint moves both, except
+for the seeded default gallery, whose flag stays fixed.
 
 ## Ownership
 
 The **owner** is the nearest non-null `owner_id` on the resource or its authorization-parent chain. The owner holds the
 implicit `Owner` role, which reaches the resource and its descendants. A gallery owner therefore owns its gallery items;
 a playlist owner owns its tracks' placements.
+
+A placed typed asset belongs to its **Asset scope** owner: the **Root Admin** for `LIBRARY` scope and the owning user
+for `USER` scope (the gallery owner for gallery media, the playlist owner for a playlist cover). An upload is an orphan
+owned by its uploader until adopted; adoption transfers ownership once. `file.user_id` stays the uploader as
+**provenance**, while the resource owner is the authorization owner, so the two intentionally diverge for a placed
+asset.
 
 The catalogue (`Catalogue`, `Movie`, `Series`, `Season`, `Episode`, `MusicAlbum`, `MusicMedium`, `MusicRecording`,
 `MusicGroup`) has no owner. Its reach is decided by the seeded role grants, visibility and explicit grants. A Standard
@@ -215,11 +235,13 @@ For one action on one resource, in order:
 
 1. **Upload owner-only.** An upload is readable, writable and completable only by its owner. The root is not exempt.
 2. **Root.** The root is allowed every other action.
-3. **Own-account read.** A caller reads its own `User` resource regardless of grants.
-4. **Deny.** Any matching `Deny` wins, whether it is on the resource, an ancestor or a role.
-5. **Allow.** Any matching `Allow` wins: a grant, the implicit owner, the seeded role, the visibility, or a relation's
-   read lend.
-6. **Default deny.** No matching allow denies.
+3. **Asset holder.** A typed asset is allowed only when the caller owns it or its holder allows the action recursively.
+   A grant on the asset and the asset's own visibility are not consulted; an orphan is owner-only.
+4. **Own-account read.** A caller reads its own `User` resource regardless of grants.
+5. **Deny.** Any matching `Deny` wins, whether it is on the resource, an ancestor or a role.
+6. **Allow.** Any matching `Allow` wins: a grant, the implicit owner, the seeded role, the visibility, or a containment
+   relation's read lend.
+7. **Default deny.** No matching allow denies.
 
 The authorization-parent chain is single, acyclic and capped at 32 edges. The decision reads the resource, its chain and
 the matching grants in one transaction. A storage error or a malformed row denies.
@@ -278,8 +300,9 @@ Content-Type: application/json
 }
 ```
 
-The user can now discover, read and stream the playlist and, through the `PlaylistEntry` relation, listen to its
-recordings. They cannot edit, download, re-share or delete them.
+The user can now discover and read the playlist, but only the tracks its owner may read are returned; the
+`PlaylistEntry` relation lends no access to a recording the user cannot read through its own holder. The user cannot
+edit, download, re-share or delete the playlist.
 
 Protect one recording from everybody but its owner:
 

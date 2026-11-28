@@ -95,6 +95,11 @@ impl ResourceKind {
             _ => return None,
         })
     }
+
+    #[must_use]
+    pub(crate) fn is_asset(self) -> bool {
+        matches!(self, Self::Image | Self::Video | Self::Audio | Self::File)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -143,6 +148,11 @@ impl ResourceRelationKind {
             "GROUP_MEMBER" => Some(Self::GroupMember),
             _ => None,
         }
+    }
+
+    #[must_use]
+    pub(crate) fn is_containment(self) -> bool {
+        matches!(self, Self::AlbumMember)
     }
 }
 
@@ -288,6 +298,7 @@ pub(crate) struct RelationSource {
     ancestors: Vec<Resource>,
     container: Resource,
     grants: Vec<Grant>,
+    kind: ResourceRelationKind,
 }
 
 impl RelationSource {
@@ -307,11 +318,22 @@ impl RelationSource {
     }
 
     #[must_use]
-    pub(crate) fn new(container: Resource, ancestors: Vec<Resource>, grants: Vec<Grant>) -> Self {
+    pub(crate) fn kind(&self) -> ResourceRelationKind {
+        self.kind
+    }
+
+    #[must_use]
+    pub(crate) fn new(
+        kind: ResourceRelationKind,
+        container: Resource,
+        ancestors: Vec<Resource>,
+        grants: Vec<Grant>,
+    ) -> Self {
         Self {
             ancestors,
             container,
             grants,
+            kind,
         }
     }
 }

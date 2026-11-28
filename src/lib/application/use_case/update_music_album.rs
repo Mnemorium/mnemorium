@@ -1,7 +1,7 @@
 //! The `UpdateMusicAlbum` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::{FieldUpdate, cover_is_viewable};
+use crate::application::{CoverAttachError, FieldUpdate, attach_cover, cover_is_viewable};
 use crate::domain::model::{ResourceKind, ResourceRef};
 use std::future::Future;
 use std::pin::Pin;
@@ -235,6 +235,19 @@ where
                             UpdateMusicAlbumError::Unknown(error.into())
                         }
                     })?;
+
+                attach_cover(
+                    &mut unit_of_work,
+                    &caller,
+                    ResourceRef::new(ResourceKind::MusicAlbum, stored.id()),
+                    Some(0),
+                    cover_image_id,
+                )
+                .await
+                .map_err(|error| match error {
+                    CoverAttachError::Conflict => UpdateMusicAlbumError::Conflict,
+                    CoverAttachError::Unknown(source) => UpdateMusicAlbumError::Unknown(source),
+                })?;
 
                 Ok(UpdateMusicAlbumResponse::new(stored))
             }
