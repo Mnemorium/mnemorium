@@ -1,3 +1,9 @@
+## [0.40.3](https://github.com/Mnemorium/mnemorium/compare/v0.40.2...v0.40.3) (2026-11-28)
+
+### Bug Fixes
+
+* **authorization:** read assets only through their holder ([#437](https://github.com/Mnemorium/mnemorium/issues/437)) ([104d31b](https://github.com/Mnemorium/mnemorium/commit/104d31ba751315eefa9d250440e76412c1dc570f))
+
 ## [0.40.2](https://github.com/Mnemorium/mnemorium/compare/v0.40.1...v0.40.2) (2026-11-28)
 
 ### Bug Fixes
