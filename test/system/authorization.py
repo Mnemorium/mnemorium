@@ -328,6 +328,32 @@ def test_sharing_cannot_escalate(server: Sut, root_token: str) -> None:
 
 
 @security
+@scenario("SCN-AUTHORIZATION-033-D")
+def test_sharing_cannot_deny(server: Sut, root_token: str) -> None:
+    """A share naming a DENY effect answers 422 and stores nothing."""
+    _, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
+    bob_id, bob = provision(server, root_token, f"azbobby{next(_ACCOUNTS)}")
+    gallery = create_gallery(server, alice, "holiday")
+
+    shared = server.request(
+        "POST",
+        _share_href(server, gallery["id"]),
+        token=alice,
+        json={
+            "principal": {"id": bob_id, "kind": "USER"},
+            "role": "VIEWER",
+            "effect": "DENY",
+        },
+    )
+    read = get_gallery.sync_detailed(gallery["id"], client=server.client(bob))
+    stored = get_resource_permission.sync_detailed(GALLERY, gallery["id"], client=server.client(alice))
+
+    assert shared.status_code == 422, "a DENY effect on a share must be refused"
+    assert read.status_code == 404
+    assert json.loads(stored.content)["grants"] == []
+
+
+@security
 @scenario("SCN-AUTHORIZATION-033-C")
 def test_a_share_is_revoked(server: Sut, root_token: str) -> None:
     """A revoked share stops reaching the resource."""

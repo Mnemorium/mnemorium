@@ -283,7 +283,8 @@ to a caller holding `ManagePermissions`. `resource_kind` and `action` take their
 specification publishes.
 
 `PUT` replaces the visibility and the complete **user** grant set atomically. Seeded role grants are never edited here.
-`POST /share` accepts only `Viewer` and `Downloader` `Allow` grants; it cannot escalate or deny.
+`POST /share` accepts only `Viewer` and `Downloader` `Allow` grants; it cannot escalate or deny. Its `effect` member is
+optional — absent means `ALLOW`; only `ALLOW` is accepted, and `DENY` answers `422 Unprocessable Content`.
 
 ### Examples
 
