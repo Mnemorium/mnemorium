@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "mnemorium"
-version = "0.40.4"
+version = "0.40.5"
 dependencies = [
  "anyhow",
  "argon2",

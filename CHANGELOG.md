@@ -1,3 +1,9 @@
+## [0.40.5](https://github.com/Mnemorium/mnemorium/compare/v0.40.4...v0.40.5) (2026-11-29)
+
+### Bug Fixes
+
+* **api:** reject a chunk whose declared total contradicts the session ([#442](https://github.com/Mnemorium/mnemorium/issues/442)) ([d59e78d](https://github.com/Mnemorium/mnemorium/commit/d59e78dd4527a2b366317a8f4ee1b226807e899a))
+
 ## [0.40.4](https://github.com/Mnemorium/mnemorium/compare/v0.40.3...v0.40.4) (2026-11-29)
 
 ### Bug Fixes
