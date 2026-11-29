@@ -12,9 +12,11 @@ address a session; serving a stored asset belongs to `download`.
 ### Requirement: REQ-UPLOAD-001 — A session begins from a declared file
 
 The system SHALL create an **Upload session** from a begin request carrying a declared **Content Type**, file name, file
-size and whole-file **Integrity hash**, owned by the **Caller**. It SHALL reject an unsafe name, a zero or oversized
-file — one larger than `asset.upload.max_file_size_bytes` — a malformed hash and an unsupported type, and SHALL answer
-`201 Created` with the identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links.
+size and whole-file **Integrity hash**, owned by the **Caller**. It SHALL reject an unsafe name — one that is empty,
+starts with a dot, contains a NUL byte, a path separator or `..`, or is longer than the 235 bytes the 255-byte
+file-system component leaves beside the session identifier — a zero or oversized file — one larger than
+`asset.upload.max_file_size_bytes` — a malformed hash and an unsupported type, and SHALL answer `201 Created` with the
+identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links.
 
 #### Scenario: SCN-UPLOAD-001-A — A valid request creates a session
 
@@ -26,7 +28,8 @@ file — one larger than `asset.upload.max_file_size_bytes` — a malformed hash
 
 #### Scenario: SCN-UPLOAD-001-B — The file name is unsafe
 
-- **WHEN** the declared file name is empty, starts with a dot, or contains a path separator or `..`
+- **WHEN** the declared file name is empty, starts with a dot, contains a NUL byte, a path separator or `..`, or is
+  longer than the 235 bytes the library leaves beside the session identifier
 - **THEN** the system answers `422 Unprocessable Content` and creates neither a session nor its staged content
 
 #### Scenario: SCN-UPLOAD-001-C — The content type is not supported

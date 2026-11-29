@@ -300,21 +300,6 @@ where
                 }
 
                 let file_name = upload.file_name();
-                if file_name.is_empty()
-                    || file_name.starts_with('.')
-                    || file_name.contains(['/', '\\'])
-                    || file_name.contains("..")
-                {
-                    error!(
-                        target: "security",
-                        event = "application_error",
-                        operation = %"complete_upload",
-                        "a use case originated an internal error"
-                    );
-                    return Flow::Failed(CompleteUploadError::Unknown(anyhow::anyhow!(
-                        "the upload file name is not a safe path segment"
-                    )));
-                }
                 let staged = staged_path(upload.id());
                 let relative_path = format!("{}_{}", upload.id(), file_name);
                 let final_file = media_path(&relative_path);

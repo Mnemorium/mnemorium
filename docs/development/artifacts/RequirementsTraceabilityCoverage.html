@@ -55290,7 +55290,7 @@ account, or that cannot be made private, SHALL fail startup and SHALL be left un
         <details
           class="requirement"
           id="REQ-UPLOAD-001"
-          data-search="req-upload-001 a session begins from a declared file the system shall create an **upload session** from a begin request carrying a declared **content type**, file name, file size and whole-file **integrity hash**, owned by the **caller**. it shall reject an unsafe name, a zero or oversized file — one larger than `asset.upload.max_file_size_bytes` — a malformed hash and an unsupported type, and shall answer `201 created` with the identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links. upload"
+          data-search="req-upload-001 a session begins from a declared file the system shall create an **upload session** from a begin request carrying a declared **content type**, file name, file size and whole-file **integrity hash**, owned by the **caller**. it shall reject an unsafe name — one that is empty, starts with a dot, contains a nul byte, a path separator or `..`, or is longer than the 235 bytes the 255-byte file-system component leaves beside the session identifier — a zero or oversized file — one larger than `asset.upload.max_file_size_bytes` — a malformed hash and an unsupported type, and shall answer `201 created` with the identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links. upload"
           data-status="Tested"
           data-capability="UPLOAD"         >
           <summary>
@@ -55301,9 +55301,11 @@ account, or that cannot be made private, SHALL fail startup and SHALL be left un
           </summary>
           <div class="requirement-body">
             <div class="description"><p>The system SHALL create an <strong>Upload session</strong> from a begin request carrying a declared <strong>Content Type</strong>, file name, file
-size and whole-file <strong>Integrity hash</strong>, owned by the <strong>Caller</strong>. It SHALL reject an unsafe name, a zero or oversized
-file — one larger than <code>asset.upload.max_file_size_bytes</code> — a malformed hash and an unsupported type, and SHALL answer
-<code>201 Created</code> with the identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links.</p></div>
+size and whole-file <strong>Integrity hash</strong>, owned by the <strong>Caller</strong>. It SHALL reject an unsafe name — one that is empty,
+starts with a dot, contains a NUL byte, a path separator or <code>..</code>, or is longer than the 235 bytes the 255-byte
+file-system component leaves beside the session identifier — a zero or oversized file — one larger than
+<code>asset.upload.max_file_size_bytes</code> — a malformed hash and an unsupported type, and SHALL answer <code>201 Created</code> with the
+identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links.</p></div>
 
             <div class="source">
               <div class="source-head">
@@ -55440,7 +55442,7 @@ file — one larger than <code>asset.upload.max_file_size_bytes</code> — a mal
                   <tr
                     id="SCN-UPLOAD-001-B"
                     class="scenario"
-                    data-search="scn-upload-001-b the file name is unsafe - **when** the declared file name is empty, starts with a dot, or contains a path separator or `..` - **then** the system answers `422 unprocessable content` and creates neither a session nor its staged content negative system suite upload"
+                    data-search="scn-upload-001-b the file name is unsafe - **when** the declared file name is empty, starts with a dot, contains a nul byte, a path separator or `..`, or is longer than the 235 bytes the library leaves beside the session identifier - **then** the system answers `422 unprocessable content` and creates neither a session nor its staged content negative system suite upload"
                     data-status="covered"
                     data-system="true"
                     data-api="false"
@@ -55453,7 +55455,8 @@ file — one larger than <code>asset.upload.max_file_size_bytes</code> — a mal
                     <td class="scenario-title-cell">
                       <span class="scenario-title">The file name is unsafe</span>
                       <div class="steps"><ul>
-<li><strong>WHEN</strong> the declared file name is empty, starts with a dot, or contains a path separator or <code>..</code></li>
+<li><strong>WHEN</strong> the declared file name is empty, starts with a dot, contains a NUL byte, a path separator or <code>..</code>, or is
+  longer than the 235 bytes the library leaves beside the session identifier</li>
 <li><strong>THEN</strong> the system answers <code>422 Unprocessable Content</code> and creates neither a session nor its staged content</li>
 </ul></div>
                     </td>
