@@ -7,9 +7,6 @@ use crate::domain::model::{DIGEST_HEX_LENGTH, IntegrityHash, IntegrityHashError}
 
 pub(crate) const MAX_TOTAL_CHUNKS: usize = 67_108_864;
 
-// important: The promoted file is named `{upload_id}_{file_name}` within the 255-byte
-// file-system limit. `NumericID` is an `i64`, so its widest form is 19 digits and
-// the file name may be at most 255 - 1 - 19 = 235 bytes.
 pub(crate) const MAX_FILE_NAME_BYTES: usize = 235;
 
 #[derive(Debug, thiserror::Error)]
