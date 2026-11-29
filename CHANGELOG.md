@@ -1,3 +1,9 @@
+## [0.40.6](https://github.com/Mnemorium/mnemorium/compare/v0.40.5...v0.40.6) (2026-11-29)
+
+### Bug Fixes
+
+* **domain:** reject NUL and overlong upload file names ([#443](https://github.com/Mnemorium/mnemorium/issues/443)) ([ec4482a](https://github.com/Mnemorium/mnemorium/commit/ec4482a8ae564fda3a5707c2a276a0a20db1a240))
+
 ## [0.40.5](https://github.com/Mnemorium/mnemorium/compare/v0.40.4...v0.40.5) (2026-11-29)
 
 ### Bug Fixes
