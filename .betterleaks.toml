@@ -13,6 +13,17 @@ paths = ["^default[.]yaml$"]
 
 
 [[allowlists]]
+description = "Prose in the penetration-testing catalog ('wrong password: status, body and latency') reads as a credential; it carries no secret."
+condition = "and"
+targetRules = ["generic-password"]
+regexTarget = "secret"
+regexes = ["^status$"]
+paths = [
+  "^\\.agents/skills/security-pen-testing/references/check-catalog\\.md$",
+]
+
+
+[[allowlists]]
 description = "Shared throwaway passwords used by black-box and unit tests."
 targetRules = ["generic-password"]
 regexTarget = "secret"
