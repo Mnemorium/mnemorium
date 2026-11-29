@@ -508,6 +508,11 @@ endpoint SHALL NOT grant a higher role or a `Deny`.
 - **WHEN** a caller holding `Share` deletes the grant it may revoke
 - **THEN** the grant is removed
 
+#### Scenario: SCN-AUTHORIZATION-033-D — A share cannot deny
+
+- **WHEN** a caller submits a share naming a `DENY` effect
+- **THEN** the system answers `422 Unprocessable Content` and stores nothing
+
 ### Requirement: REQ-AUTHORIZATION-034 — Grants are validated
 
 A grant SHALL name a known principal, a known resource, a resource role from the grantable set (`Viewer`, `Downloader`,

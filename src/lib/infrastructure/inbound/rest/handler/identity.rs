@@ -153,6 +153,16 @@ pub(crate) enum ShareRoleWire {
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
 #[schema(
+    description = "Wire vocabulary of the effect a share requests (`REQ-API-018`).\n\n`DENY` is absent because a share SHALL NOT grant a Deny."
+)]
+#[serde(rename_all = "UPPERCASE")]
+#[non_exhaustive]
+pub(crate) enum ShareEffectWire {
+    Allow,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
+#[schema(
     description = "Wire vocabulary of a resource role a permission representation reports (`REQ-API-018`)."
 )]
 #[serde(rename_all = "UPPERCASE")]
@@ -444,6 +454,16 @@ pub(crate) fn parse_share_role(value: &str) -> Result<ResourceRole, ApiError> {
     ResourceRole::from_wire(value)
         .filter(|role| matches!(role, ResourceRole::Viewer | ResourceRole::Downloader))
         .ok_or_else(|| ApiError::reject_enum("role"))
+}
+
+pub(crate) fn parse_share_effect(value: Option<&str>) -> Result<(), ApiError> {
+    match value {
+        None => Ok(()),
+        Some(effect) => GrantEffect::from_wire(effect)
+            .filter(|stored| *stored == GrantEffect::Allow)
+            .map(|_| ())
+            .ok_or_else(|| ApiError::reject_enum("effect")),
+    }
 }
 
 pub(crate) fn parse_child_kind(value: &str) -> Result<ChildKind, ApiError> {
