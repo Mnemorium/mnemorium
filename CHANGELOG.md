@@ -1,3 +1,9 @@
+## [0.40.4](https://github.com/Mnemorium/mnemorium/compare/v0.40.3...v0.40.4) (2026-11-29)
+
+### Bug Fixes
+
+* **api:** reject a DENY effect on the share endpoint ([#441](https://github.com/Mnemorium/mnemorium/issues/441)) ([56630a6](https://github.com/Mnemorium/mnemorium/commit/56630a6abddf80f91ed185a7fb518f21c5527e87))
+
 ## [0.40.3](https://github.com/Mnemorium/mnemorium/compare/v0.40.2...v0.40.3) (2026-11-28)
 
 ### Bug Fixes
