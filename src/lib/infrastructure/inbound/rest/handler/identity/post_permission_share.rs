@@ -9,7 +9,8 @@ use crate::application::port::ShareResourceCommand;
 use crate::domain::NumericID;
 use crate::infrastructure::inbound::rest::handler::NoParametersQuery;
 use crate::infrastructure::inbound::rest::handler::identity::{
-    GrantBody, PrincipalPayload, ResourceKindWire, ShareRoleWire, parse_address, parse_share_role,
+    GrantBody, PrincipalPayload, ResourceKindWire, ShareEffectWire, ShareRoleWire, parse_address,
+    parse_share_effect, parse_share_role,
 };
 use crate::infrastructure::inbound::rest::middleware::AuthenticatedUser;
 use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_json};
@@ -18,6 +19,8 @@ use crate::infrastructure::inbound::rest::{ApiError, AppState, ErrorBody, hal_js
 #[schema(description = "One read grant a share requests.")]
 #[non_exhaustive]
 pub(crate) struct ShareRequest {
+    #[schema(value_type = Option<ShareEffectWire>)]
+    pub effect: Option<String>,
     pub principal: PrincipalPayload,
     #[schema(value_type = ShareRoleWire)]
     pub role: String,
@@ -69,7 +72,7 @@ pub(crate) struct ShareRequest {
             status = UNPROCESSABLE_ENTITY,
             body = ErrorBody,
             content_type = "application/hal+json",
-            description = "Unknown resource kind, principal or role, or invalid grant representation"
+            description = "Unknown resource kind, principal, role or effect, or invalid grant representation"
         ),
         (
             status = INTERNAL_SERVER_ERROR,
@@ -81,7 +84,7 @@ pub(crate) struct ShareRequest {
     security(
         ("bearer_auth" = [])
     ),
-    description = "The caller needs `Share` or `ManagePermissions`. Only `Viewer` and\n`Downloader` `Allow` grants are accepted; a higher role is an escalation and\nis refused.",
+    description = "The caller needs `Share` or `ManagePermissions`. Only `Viewer` and\n`Downloader` `Allow` grants are accepted; a higher role is an escalation and\nis refused. `effect` is optional: absent means `ALLOW`, and `DENY` or any\nother value answers `422`.",
     summary = "Share a resource with a user"
 )]
 pub(crate) async fn post_permission_share(
@@ -92,6 +95,7 @@ pub(crate) async fn post_permission_share(
     axum::Json(request): axum::Json<ShareRequest>,
 ) -> Result<Response, ApiError> {
     let address = parse_address(&kind, &id)?;
+    parse_share_effect(request.effect.as_deref())?;
     let principal = request.principal.into_principal()?;
     let grant = state
         .identity_use_case_factory()
