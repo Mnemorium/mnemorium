@@ -283,6 +283,22 @@ def test_a_range_mismatch_stores_no_bytes(server: Sut, root_token: str) -> None:
 
 
 @negative
+@scenario("SCN-UPLOAD-004-G")
+def test_a_declared_total_mismatch_stores_no_bytes(server: Sut, root_token: str) -> None:
+    """A total above or below the session's file size stores no bytes and records nothing."""
+    session = begin(server, root_token, "cover.png", IMAGE)
+    before = server.sha256(staged_path(server, session))
+
+    too_large = store_chunk(server, root_token, session, 0, IMAGE, total=len(IMAGE) + 1)
+    too_small = store_chunk(server, root_token, session, 0, IMAGE, total=len(IMAGE) - 1)
+
+    assert too_large.status_code == 422
+    assert too_small.status_code == 422
+    assert server.sha256(staged_path(server, session)) == before
+    assert session_state(server, root_token, session)["bitmap"] == "0"
+
+
+@negative
 @scenario("SCN-UPLOAD-004-E")
 def test_a_malformed_chunk_header_stores_no_bytes(server: Sut, root_token: str) -> None:
     """A present but malformed range or digest header stores no bytes."""

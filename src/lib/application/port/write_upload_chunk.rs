@@ -15,6 +15,7 @@ pub(crate) struct WriteUploadChunkCommand {
     chunk_number: u64,
     content_digest: IntegrityHash<DIGEST_HEX_LENGTH>,
     start: u64,
+    total: u64,
     upload_id: NumericID,
     user_id: NumericID,
 }
@@ -40,6 +41,7 @@ impl WriteUploadChunkCommand {
         upload_id: NumericID,
         chunk_number: u64,
         start: u64,
+        total: u64,
         chunk: Vec<u8>,
         content_digest: IntegrityHash<DIGEST_HEX_LENGTH>,
         user_id: NumericID,
@@ -49,6 +51,7 @@ impl WriteUploadChunkCommand {
             chunk_number,
             content_digest,
             start,
+            total,
             upload_id,
             user_id,
         }
@@ -57,6 +60,11 @@ impl WriteUploadChunkCommand {
     #[must_use]
     pub(crate) fn start(&self) -> u64 {
         self.start
+    }
+
+    #[must_use]
+    pub(crate) fn total(&self) -> u64 {
+        self.total
     }
 
     #[must_use]
@@ -139,6 +147,8 @@ pub(crate) enum WriteUploadChunkError {
     InvalidChunkNumber,
     #[error("the chunk range does not match the chunk number")]
     InvalidChunkRange,
+    #[error("the declared total does not match the upload's file size")]
+    InvalidChunkTotal,
     #[error("the content digest does not match the chunk")]
     InvalidContentDigest,
     #[error("the authenticated user does not exist")]
