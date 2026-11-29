@@ -8,7 +8,7 @@ use crate::domain::NumericID;
 use crate::domain::model::{ChunkBitmap, IntegrityHash, Upload};
 use crate::domain::port::{RepositoryError, UploadFilter, UploadRepository};
 
-use super::error_mapping::emit_catalogued_failure;
+use super::error_mapping::{emit_catalogued_failure, stored_data_invalid};
 use super::model::Upload as SqlxUpload;
 
 pub(crate) struct SqlxUploadRepository<'transaction> {
@@ -479,12 +479,13 @@ fn domain_upload(row: SqlxUpload, chunk_numbers: &[usize]) -> Result<Upload, Rep
         row.sealed_at,
         row.created_at,
     )
-    .map_err(|_| RepositoryError::DataIntegrityViolation)
+    .map_err(|_| stored_data_invalid("invalid_upload"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::model::MAX_FILE_NAME_BYTES;
     use crate::infrastructure::outbound::sqlx::test_helpers::begin_transaction;
     use crate::infrastructure::outbound::sqlx::test_helpers::*;
     use crate::test_helpers::*;
@@ -1039,6 +1040,225 @@ mod tests {
         assert_eq!(first_user.len(), 1);
         assert_eq!(first_user.first().map(Upload::user_id), Some(1));
         assert_eq!(all.len(), 2);
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::nul("a\0b.png".to_owned())]
+    #[case::over_the_byte_bound("a".repeat(MAX_FILE_NAME_BYTES + 1))]
+    #[case::traversal("../escape.png".to_owned())]
+    #[tokio::test]
+    async fn search_invalid_file_name_returns_data_integrity_violation(
+        #[case] file_name: String,
+    ) -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        sqlx::query(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (?1, ?2, 10, 'video/mp4', ?3, ?4, 0)",
+        )
+        .bind(1i64)
+        .bind(&file_name)
+        .bind(i64::try_from(CHUNK_SIZE)?)
+        .bind(DIGEST)
+        .execute(&mut *transaction)
+        .await?;
+        let mut repository = SqlxUploadRepository::new(&mut transaction);
+
+        // Act
+        let result = repository.search(&UploadFilter::default()).await;
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(RepositoryError::DataIntegrityViolation)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[traced_test]
+    async fn search_invalid_file_name_logs_output_validation_failed() -> Result<(), Box<dyn Error>>
+    {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        sqlx::query(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (?1, ?2, 10, 'video/mp4', ?3, ?4, 0)",
+        )
+        .bind(1i64)
+        .bind("a\0b.png")
+        .bind(i64::try_from(CHUNK_SIZE)?)
+        .bind(DIGEST)
+        .execute(&mut *transaction)
+        .await?;
+        let mut repository = SqlxUploadRepository::new(&mut transaction);
+
+        // Act
+        let result = repository.search(&UploadFilter::default()).await;
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(RepositoryError::DataIntegrityViolation)
+        ));
+        assert!(
+            logs_contain("output_validation_failed"),
+            "the stored-data failure must be catalogued"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn migration_removes_unfinished_unsafe_names_and_repairs_finished_ones()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        let chunk_size = i64::try_from(CHUNK_SIZE)?;
+        let long_name = "a".repeat(MAX_FILE_NAME_BYTES + 1);
+        let control_name = "a".repeat(MAX_FILE_NAME_BYTES);
+        let finished_id: i64 = sqlx::query_scalar(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (1, ?1, 10, 'video/mp4', ?2, ?3, 0)
+             RETURNING upload_id",
+        )
+        .bind(&long_name)
+        .bind(chunk_size)
+        .bind(DIGEST)
+        .fetch_one(&mut *transaction)
+        .await?;
+        let nul_id: i64 = sqlx::query_scalar(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (1, ?1, 10, 'video/mp4', ?2, ?3, 0)
+             RETURNING upload_id",
+        )
+        .bind("a\0b.png")
+        .bind(chunk_size)
+        .bind(DIGEST)
+        .fetch_one(&mut *transaction)
+        .await?;
+        let long_id: i64 = sqlx::query_scalar(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (1, ?1, 10, 'video/mp4', ?2, ?3, 0)
+             RETURNING upload_id",
+        )
+        .bind(&long_name)
+        .bind(chunk_size)
+        .bind(DIGEST)
+        .fetch_one(&mut *transaction)
+        .await?;
+        let control_id: i64 = sqlx::query_scalar(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (1, ?1, 10, 'video/mp4', ?2, ?3, 0)
+             RETURNING upload_id",
+        )
+        .bind(&control_name)
+        .bind(chunk_size)
+        .bind(DIGEST)
+        .fetch_one(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO resource (kind, entity_id, visibility)
+             VALUES ('UPLOAD', ?1, 'PRIVATE'), ('UPLOAD', ?2, 'PRIVATE'),
+                    ('UPLOAD', ?3, 'PRIVATE'), ('UPLOAD', ?4, 'PRIVATE')",
+        )
+        .bind(finished_id)
+        .bind(nul_id)
+        .bind(long_id)
+        .bind(control_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO upload_chunk (upload_id, chunk_number)
+             VALUES (?1, 0), (?2, 0), (?3, 0), (?4, 0)",
+        )
+        .bind(finished_id)
+        .bind(nul_id)
+        .bind(long_id)
+        .bind(control_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query("UPDATE upload SET is_finished = 1 WHERE upload_id = ?1")
+            .bind(finished_id)
+            .execute(&mut *transaction)
+            .await?;
+        let finished_path = format!("{finished_id}_{long_name}");
+        seed_file(&mut transaction, 100, 1, &finished_path, "image/png").await?;
+
+        // Act
+        sqlx::raw_sql(include_str!(
+            "../../../../../migrations/20261128090000_remove_unsafe_upload_file_names.up.sql"
+        ))
+        .execute(&mut *transaction)
+        .await?;
+
+        // Assert
+        let deleted: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM upload WHERE upload_id IN (?1, ?2)")
+                .bind(nul_id)
+                .bind(long_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        assert_eq!(deleted, 0);
+        let deleted_chunks: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM upload_chunk WHERE upload_id IN (?1, ?2)")
+                .bind(nul_id)
+                .bind(long_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        assert_eq!(deleted_chunks, 0);
+        let deleted_resources: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM resource WHERE kind = 'UPLOAD' AND entity_id IN (?1, ?2)",
+        )
+        .bind(nul_id)
+        .bind(long_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        assert_eq!(deleted_resources, 0);
+
+        let repaired: String =
+            sqlx::query_scalar("SELECT file_name FROM upload WHERE upload_id = ?1")
+                .bind(finished_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        assert_eq!(repaired, format!("upload-{finished_id}"));
+        let unchanged_path: String =
+            sqlx::query_scalar("SELECT path FROM file WHERE file_id = 100")
+                .fetch_one(&mut *transaction)
+                .await?;
+        assert_eq!(unchanged_path, finished_path);
+        let finished_children: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM resource WHERE kind = 'UPLOAD' AND entity_id = ?1)
+                  + (SELECT COUNT(*) FROM upload_chunk WHERE upload_id = ?1)",
+        )
+        .bind(finished_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        assert_eq!(finished_children, 2);
+
+        let control: String =
+            sqlx::query_scalar("SELECT file_name FROM upload WHERE upload_id = ?1")
+                .bind(control_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        assert_eq!(control, control_name);
+        let control_children: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM resource WHERE kind = 'UPLOAD' AND entity_id = ?1)
+                  + (SELECT COUNT(*) FROM upload_chunk WHERE upload_id = ?1)",
+        )
+        .bind(control_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        assert_eq!(control_children, 2);
         Ok(())
     }
 

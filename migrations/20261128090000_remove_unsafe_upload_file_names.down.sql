@@ -1,0 +1,3 @@
+-- The forward migration deletes unfinished rows with unsafe names and rewrites
+-- the file name of finished rows with such names. Neither the deleted rows nor
+-- the original names can be recovered: this file restores nothing by design.

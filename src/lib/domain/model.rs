@@ -112,6 +112,8 @@ pub(crate) use self::role::ResourceRole;
 pub(crate) use self::season::{Season, SeasonIndex};
 pub(crate) use self::series::Series;
 pub(crate) use self::setup_grant::{SETUP_GRANT_ID, SetupGrant};
+#[cfg(test)]
+pub(crate) use self::upload::MAX_FILE_NAME_BYTES;
 pub(crate) use self::upload::{ChunkBitmap, MAX_TOTAL_CHUNKS, Upload, UploadError};
 #[cfg(test)]
 pub(crate) use self::user::UserError;

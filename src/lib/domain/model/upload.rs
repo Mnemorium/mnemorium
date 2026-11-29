@@ -7,6 +7,11 @@ use crate::domain::model::{DIGEST_HEX_LENGTH, IntegrityHash, IntegrityHashError}
 
 pub(crate) const MAX_TOTAL_CHUNKS: usize = 67_108_864;
 
+// important: The promoted file is named `{upload_id}_{file_name}` within the 255-byte
+// file-system limit. `NumericID` is an `i64`, so its widest form is 19 digits and
+// the file name may be at most 255 - 1 - 19 = 235 bytes.
+pub(crate) const MAX_FILE_NAME_BYTES: usize = 235;
+
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum ChunkBitmapError {
@@ -88,7 +93,7 @@ pub(crate) enum UploadError {
     #[error("chunk size must be greater than zero")]
     InvalidChunkSize,
     #[error(
-        "file name must be non-empty, must not start with a dot, and must not contain a path separator"
+        "file name must be non-empty, must not start with a dot, must not contain a NUL byte, a path separator or a parent-directory segment, and must be at most {MAX_FILE_NAME_BYTES} bytes long"
     )]
     InvalidFileName,
     #[error("file size must be greater than zero")]
@@ -214,7 +219,9 @@ impl Upload {
         let is_safe_file_name = !file_name.is_empty()
             && !file_name.starts_with('.')
             && !file_name.contains(['/', '\\'])
-            && !file_name.contains("..");
+            && !file_name.contains('\0')
+            && !file_name.contains("..")
+            && file_name.len() <= MAX_FILE_NAME_BYTES;
         if !is_safe_file_name {
             return Err(UploadError::InvalidFileName);
         }

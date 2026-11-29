@@ -1794,6 +1794,8 @@ is authoritative: the system confirms the content belongs to it and never reclas
 
 #### Alternative flow
 
+- 1a. The declared file name is unsafe or longer than the library can store; the system rejects the request, starts no
+  session and stores nothing.
 - 2a. The media kind is unsupported; the system rejects the request, starts no session and stores nothing.
 - 2b. The media library is unavailable; the system rejects the request, starts no session and stores nothing.
 - 4a. A chunk is sent after the session expired; the system rejects the request, stores nothing and removes the session
