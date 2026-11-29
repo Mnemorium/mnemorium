@@ -1,0 +1,5 @@
+interface:
+  display_name: "Security Pen Test"
+  short_description: "Hands-on pentest of a running instance"
+policy:
+  allow_implicit_invocation: false
