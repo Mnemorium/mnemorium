@@ -240,6 +240,38 @@ def valid_canonical_self(
     return []
 
 
+def resource_address_check(
+    *,
+    status_code: int,
+    request_url: str,
+    body: object,
+) -> list[str]:
+    """Return the problems in a resource-permission read's echoed address (`SCN-AUTHORIZATION-001-A`).
+
+    A `200` from `/permission/resource/{kind}/{id}` echoes the addressed kind and
+    identifier in `address`, so the decision was resolved from the stored
+    resource rather than a client-presented one. Other statuses and routes are
+    outside the rule.
+    """
+    if status_code != 200:
+        return []
+    segments = [unquote(part) for part in urlsplit(request_url).path.rstrip("/").split("/")]
+    if len(segments) < 4 or segments[-4] != "permission" or segments[-3] != "resource":
+        return []
+    kind, identifier = segments[-2], segments[-1]
+    if not isinstance(body, dict):
+        return ["the resource-permission body is not a JSON object"]
+    address = body.get("address")
+    if not isinstance(address, dict):
+        return ["the resource-permission body carries no `address` object"]
+    problems = []
+    if address.get("kind") != kind:
+        problems.append(f"`address.kind` is {address.get('kind')!r}, not the requested {kind!r}")
+    if str(address.get("id")) != identifier:
+        problems.append(f"`address.id` is {address.get('id')!r}, not the requested {identifier!r}")
+    return problems
+
+
 def _page_items(body: object) -> list:
     """Return a collection page's items, whether at the root or embedded under `_embedded`."""
     if not isinstance(body, dict):

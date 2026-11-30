@@ -3,15 +3,23 @@
 import json
 from itertools import count
 
+import pytest
 from conftest import (
     SEED_MEDIA_DIRECTORY,
     add_to_gallery,
+    auth_path,
+    create_album,
+    create_covered_album,
     create_gallery,
+    create_series_tree,
     image_file,
+    login,
     provision,
+    start_instance,
     upload,
+    video_file,
 )
-from harness import Sut
+from harness import ROOT_ADMIN_USERNAME, SEED_PROFILE_ENV, Sut, link_of
 from labels import TestType, business_rule, scenario, security
 from mnemorium_client.api.asset import get_file, get_file_content, get_image, list_files
 from mnemorium_client.api.identity import (
@@ -31,10 +39,12 @@ from mnemorium_client.api.library import (
     list_movies,
     patch_movie,
     patch_playlist,
-    post_album,
     post_gallery,
     post_gallery_item,
+    post_movie,
     post_playlist,
+    put_album_medium,
+    put_album_track,
 )
 from mnemorium_client.api.user import get_user, update_user
 from mnemorium_client.models import (
@@ -46,15 +56,18 @@ from mnemorium_client.models import (
     GrantEffectWire,
     GrantPayload,
     GrantRoleWire,
+    MediumTypeRequest,
     PatchMovieRequest,
     PatchPlaylistRequest,
     PatchUserRequest,
-    PostAlbumRequest,
     PostGalleryItemRequest,
     PostGalleryRequest,
+    PostMovieRequest,
     PostPlaylistRequest,
     PrincipalKindWire,
     PrincipalPayload,
+    PutAlbumMediumRequest,
+    PutAlbumTrackRequest,
     PutPermissionRequest,
     Role,
     ShareRequest,
@@ -82,6 +95,9 @@ SEEDED_GROUP = 11001
 SEEDED_ALBUM = 11003
 SEEDED_SERIES = 11014
 SEEDED_RECORDING = 12301
+SEEDED_AUDIO_RECORDING = 14001
+SEEDED_AUDIO = 14204
+SEEDED_AUDIO_FILE = 14104
 
 _ACCOUNTS = count()
 
@@ -1116,29 +1132,18 @@ def test_a_hidden_resource_is_concealed(server: Sut, root_token: str) -> None:
     assert concealed.status_code == 404, "another user's private file must be concealed"
 
 
-def _covered_album(server: Sut, token: str) -> tuple[dict, int, dict]:
-    """Create an album with a fresh cover and return it, the image and its file."""
-    file = image_file(server, token, "covered-album.png")
-    image = get_image.sync_detailed(_image_id(server, token, file), client=server.client(token))
-    assert image.status_code == 200, f"image read failed: {image.status_code} {image.content!r}"
-    image_body = json.loads(image.content)
-    response = post_album.sync_detailed(
-        client=server.client(token),
-        body=PostAlbumRequest(
-            music_group_id=SEEDED_GROUP,
-            name=f"Covered Album {next(_ACCOUNTS)}",
-            cover_image_id=image_body["id"],
-        ),
-    )
-    assert response.status_code == 201, f"album creation failed: {response.status_code} {response.content!r}"
-    return json.loads(response.content), image_body["id"], file
-
-
 def _image_id(server: Sut, token: str, file: dict) -> int:
     """Resolve the typed image a file representation names."""
     response = server.follow(file, "image", token=token)
     assert response.status_code == 200, f"image link failed: {response.status_code} {response.text!r}"
     return int(response.json()["id"])
+
+
+def _permission(server: Sut, token: str, kind: str, resource_id: int) -> dict:
+    """Read one resource's stored permission, asserting the read succeeds."""
+    response = get_resource_permission.sync_detailed(kind, resource_id, client=server.client(token))
+    assert response.status_code == 200, f"{kind}/{resource_id} permission failed: {response.content!r}"
+    return json.loads(response.content)
 
 
 @security
@@ -1177,7 +1182,7 @@ def test_a_cover_file_follows_its_album(server: Sut, root_token: str) -> None:
     """A deny on the album conceals its artwork file and content, and a grant reveals them."""
     alice_id, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
     bob_id, bob = provision(server, root_token, f"azbobby{next(_ACCOUNTS)}")
-    album, image_id, file = _covered_album(server, root_token)
+    album, image_id, file = create_covered_album(server, root_token)
     path = file["path"]
 
     denied = put_resource_permission.sync_detailed(
@@ -1226,3 +1231,224 @@ def test_a_cover_file_follows_its_album(server: Sut, root_token: str) -> None:
     assert [item["id"] for item in items] == [file["id"]], "the collection must follow the album"
     assert readable_image.status_code == 200, "a grant on the album must expose the cover image"
     assert readable_content.status_code == 200, "the image content must follow the album"
+
+
+@business_rule
+@scenario("SCN-AUTHORIZATION-002-A")
+@scenario("SCN-AUTHORIZATION-002-B")
+@scenario("SCN-AUTHORIZATION-002-C")
+@pytest.mark.own_instance(reason="exact_collection")
+def test_the_resource_tree_edges_are_what_the_spec_draws(sut: Sut) -> None:
+    """A created episode, medium and recording store the tree the guide draws."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+
+    series, _season, episode = create_series_tree(server, root_token)
+    video_id = episode["video"]["id"]
+    assert auth_path(server, root_token, GetPermissionSummaryResourceKind.SERIES, series["id"]) == [
+        "SERIES",
+        "CATALOGUE",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+    assert auth_path(server, root_token, GetPermissionSummaryResourceKind.VIDEO, video_id) == [
+        "VIDEO",
+        "EPISODE",
+        "SEASON",
+        "SERIES",
+        "CATALOGUE",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+
+    album = create_album(server, root_token)
+    medium = put_album_medium.sync_detailed(
+        album["id"],
+        1,
+        client=server.client(root_token),
+        body=PutAlbumMediumRequest(type_=MediumTypeRequest.CD),
+    )
+    assert medium.status_code == 201, f"medium failed: {medium.status_code} {medium.content!r}"
+    placed = put_album_track.sync_detailed(
+        album["id"],
+        1,
+        0,
+        client=server.client(root_token),
+        body=PutAlbumTrackRequest(recording_id=SEEDED_RECORDING),
+    )
+    assert placed.status_code in {200, 201}, f"placement failed: {placed.status_code} {placed.content!r}"
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.MUSIC_RECORDING,
+        SEEDED_RECORDING,
+    ) == [
+        "MUSIC_RECORDING",
+        "MUSIC_MEDIUM",
+        "MUSIC_ALBUM",
+        "CATALOGUE",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+
+
+@business_rule
+@scenario("SCN-AUTHORIZATION-041-A")
+@scenario("SCN-AUTHORIZATION-042-A")
+@scenario("SCN-GALLERY-012-D")
+@pytest.mark.own_instance(reason="exact_collection")
+def test_the_holder_rule_holds_for_every_asset_kind(sut: Sut) -> None:
+    """A gallery item, film, episode and recording hold their asset and its file once, under the root."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+
+    gallery = create_gallery(server, root_token, "holder")
+    image_file_representation = image_file(server, root_token, "holder.png")
+    add_to_gallery(server, root_token, gallery, image_file_representation["id"])
+    image_id = _image_id(server, root_token, image_file_representation)
+    assert auth_path(server, root_token, GetPermissionSummaryResourceKind.IMAGE, image_id) == [
+        "IMAGE",
+        "GALLERY_ITEM",
+        "GALLERY",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+    assert _permission(server, root_token, "IMAGE", image_id).get("owner_id") == 0
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.FILE,
+        image_file_representation["id"],
+    ) == ["FILE", "IMAGE", "GALLERY_ITEM", "GALLERY", "LIBRARY", "INSTANCE"]
+    assert _permission(server, root_token, "FILE", image_file_representation["id"]).get("owner_id") == 0
+
+    film_video_file = video_file(server, root_token, "film.mp4")
+    film_video = server.follow(film_video_file, "video", token=root_token)
+    assert film_video.status_code == 200, f"film video failed: {film_video.status_code}"
+    film = post_movie.sync_detailed(
+        client=server.client(root_token),
+        body=PostMovieRequest(name="Holder Film", video_id=film_video.json()["id"]),
+    )
+    assert film.status_code == 201, f"film failed: {film.status_code} {film.content!r}"
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.VIDEO,
+        film_video.json()["id"],
+    ) == ["VIDEO", "MOVIE", "CATALOGUE", "LIBRARY", "INSTANCE"]
+    assert _permission(server, root_token, "VIDEO", film_video.json()["id"]).get("owner_id") == 0
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.FILE,
+        film_video_file["id"],
+    ) == ["FILE", "VIDEO", "MOVIE", "CATALOGUE", "LIBRARY", "INSTANCE"]
+
+    _series, _season, episode = create_series_tree(server, root_token)
+    episode_video_id = episode["video"]["id"]
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.VIDEO,
+        episode_video_id,
+    ) == ["VIDEO", "EPISODE", "SEASON", "SERIES", "CATALOGUE", "LIBRARY", "INSTANCE"]
+    assert _permission(server, root_token, "VIDEO", episode_video_id).get("owner_id") == 0
+
+    album = create_album(server, root_token)
+    medium = put_album_medium.sync_detailed(
+        album["id"],
+        1,
+        client=server.client(root_token),
+        body=PutAlbumMediumRequest(type_=MediumTypeRequest.CD),
+    )
+    assert medium.status_code == 201, f"medium failed: {medium.status_code} {medium.content!r}"
+    placed = put_album_track.sync_detailed(
+        album["id"],
+        1,
+        0,
+        client=server.client(root_token),
+        body=PutAlbumTrackRequest(recording_id=SEEDED_AUDIO_RECORDING),
+    )
+    assert placed.status_code in {200, 201}, f"placement failed: {placed.status_code} {placed.content!r}"
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.AUDIO,
+        SEEDED_AUDIO,
+    ) == [
+        "AUDIO",
+        "MUSIC_RECORDING",
+        "MUSIC_MEDIUM",
+        "MUSIC_ALBUM",
+        "CATALOGUE",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+    assert _permission(server, root_token, "AUDIO", SEEDED_AUDIO).get("owner_id") == 0
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.FILE,
+        SEEDED_AUDIO_FILE,
+    ) == [
+        "FILE",
+        "AUDIO",
+        "MUSIC_RECORDING",
+        "MUSIC_MEDIUM",
+        "MUSIC_ALBUM",
+        "CATALOGUE",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+
+
+@business_rule
+@scenario("SCN-AUTHORIZATION-041-B")
+@scenario("SCN-AUTHORIZATION-041-D")
+def test_a_catalogue_cover_belongs_to_the_root_admin(server: Sut, root_token: str) -> None:
+    """An uploader's image becomes the Root Admin's once the album stores it as a cover."""
+    _alice_id, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
+    file = image_file(server, alice, "uploaded-cover.png")
+    image_id = _image_id(server, alice, file)
+
+    album = create_album(server, root_token, cover_image_id=image_id)
+
+    assert _permission(server, root_token, "IMAGE", image_id).get("owner_id") == 0
+    assert _permission(server, root_token, "FILE", file["id"]).get("owner_id") == 0
+    assert auth_path(server, root_token, GetPermissionSummaryResourceKind.IMAGE, image_id) == [
+        "IMAGE",
+        "MUSIC_ALBUM",
+        "CATALOGUE",
+        "LIBRARY",
+        "INSTANCE",
+    ]
+    assert auth_path(
+        server,
+        root_token,
+        GetPermissionSummaryResourceKind.FILE,
+        file["id"],
+    ) == ["FILE", "IMAGE", "MUSIC_ALBUM", "CATALOGUE", "LIBRARY", "INSTANCE"]
+    assert album["cover_image_id"] == image_id
+
+
+@security
+@scenario("SCN-AUTHORIZATION-042-B")
+def test_a_second_holder_is_refused(server: Sut, root_token: str) -> None:
+    """Adopting one asset into a second gallery answers 409 and leaves the first holder unchanged."""
+    _alice_id, alice = provision(server, root_token, f"azalice{next(_ACCOUNTS)}")
+    first = create_gallery(server, alice, "first-holder")
+    second = create_gallery(server, alice, "second-holder")
+    file = image_file(server, alice, "single-holder.png")
+    item = add_to_gallery(server, alice, first, file["id"])
+
+    refused = server.request(
+        "POST",
+        link_of(second, "items"),
+        token=alice,
+        json={"type": "image", "media_id": file["id"]},
+    )
+    kept = server.request("GET", link_of(item, "self"), token=alice)
+
+    assert refused.status_code == 409, f"second holder accepted: {refused.status_code} {refused.text}"
+    assert kept.status_code == 200, f"the first holder must survive: {kept.status_code} {kept.text}"
+    assert json.loads(kept.content)["file_id"] == file["id"]

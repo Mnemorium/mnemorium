@@ -108,7 +108,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{MusicKind, MusicQuery, MusicQueryError};
+    use crate::domain::model::{
+        ExternalRef, MusicCandidate, MusicKind, MusicQuery, MusicQueryError, ProviderId,
+    };
     use rstest::fixture;
 
     use crate::domain::port::{
@@ -673,6 +675,113 @@ mod tests {
             "a provider failure must be reported, got: {result:?}"
         );
         assert!(harness.rolled_back.load(Ordering::SeqCst));
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-023-A — Business rule
+    #[tokio::test]
+    async fn identify_music_returns_the_providers_candidates_in_order() -> Result<(), Box<dyn Error>>
+    {
+        // Arrange: the provider answers three candidates in a deliberate order.
+        let candidates = vec![
+            MusicCandidate::Album {
+                group: Some("Miles Davis".to_owned()),
+                reference: ExternalRef::new(ProviderId::MusicBrainz, "third".to_owned()),
+                title: "Kind of Blue".to_owned(),
+                year: Some(1959),
+            },
+            MusicCandidate::Album {
+                group: None,
+                reference: ExternalRef::new(ProviderId::MusicBrainz, "first".to_owned()),
+                title: "Bitches Brew".to_owned(),
+                year: None,
+            },
+            MusicCandidate::Album {
+                group: Some("Miles Davis".to_owned()),
+                reference: ExternalRef::new(ProviderId::MusicBrainz, "second".to_owned()),
+                title: "Sketches of Spain".to_owned(),
+                year: Some(1960),
+            },
+        ];
+        let expected = candidates.clone();
+        let mut provider = MockMusicMetadataProvider::new();
+        provider
+            .expect_search()
+            .times(1)
+            .return_once(move |_| Box::pin(async move { Ok(candidates) }));
+        provider.expect_lookup().times(0);
+        let harness = use_case_with(
+            (move || -> crate::domain::port::MockUserRepository {
+                let mut users = crate::domain::port::MockUserRepository::new();
+                users.expect_search().returning(|filter| {
+                    let found = filter.id.and_then(|id| {
+                        let role = if id == 0 {
+                            crate::domain::model::Role::Admin
+                        } else {
+                            crate::domain::model::Role::Standard
+                        };
+                        crate::domain::model::User::try_new(
+                            id,
+                            "caller".to_owned(),
+                            None,
+                            id.max(1),
+                            role,
+                        )
+                        .ok()
+                    });
+                    Box::pin(async move { Ok(found.into_iter().collect()) })
+                });
+                users
+            })(),
+            (move || -> crate::domain::port::MockResourceRepository {
+                let mut resources = crate::domain::port::MockResourceRepository::new();
+                resources.expect_search().returning(|filter, caller| {
+                    let user_id = caller.id();
+                    let resource = crate::domain::model::Resource::from_stored(
+                        1,
+                        filter
+                            .kind
+                            .unwrap_or(crate::domain::model::ResourceKind::Library),
+                        filter.entity_id.unwrap_or_default(),
+                        Some(user_id),
+                        None,
+                        crate::domain::model::Visibility::Private,
+                    );
+                    let grant = crate::domain::model::Grant::from_stored(
+                        1,
+                        crate::domain::model::Principal::User(user_id),
+                        1,
+                        crate::domain::model::ResourceRole::Downloader,
+                        crate::domain::model::ChildKind::All,
+                        crate::domain::model::GrantEffect::Allow,
+                    );
+                    Box::pin(async move {
+                        Ok(vec![crate::domain::model::ResourceAccess::new(
+                            resource,
+                            Vec::new(),
+                            vec![grant],
+                            Vec::new(),
+                        )])
+                    })
+                });
+                resources
+            })(),
+            Some(provider),
+        );
+
+        // Act
+        let response = harness
+            .use_case
+            .execute(IdentifyMusicCommand::new(CALLER_ID, query()?))
+            .await?;
+
+        // Assert: no ranking is added and none is dropped.
+        assert_eq!(
+            response.candidates(),
+            expected.as_slice(),
+            "the provider order must be preserved"
+        );
+        assert!(harness.committed.load(Ordering::SeqCst));
         Ok(())
     }
 }

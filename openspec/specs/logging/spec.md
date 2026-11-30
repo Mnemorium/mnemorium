@@ -205,6 +205,11 @@ emit every declared event.
 - **WHEN** a catalogued event is emitted
 - **THEN** it targets `security` at the declared severity with exactly the declared fields
 
+#### Scenario: SCN-LOGGING-010-C — A denial names the action and the resource
+
+- **WHEN** an authorization decision denies an action
+- **THEN** the record carries the action's catalog wire name and the target's resource kind and identifier
+
 The security-event catalog:
 
 | Event                            | Severity | Fields                                                                             | Recorded when                                                                               |
@@ -242,9 +247,9 @@ The security-event catalog:
 | `system_object`                  | `info`   | `object`, `action`                                                                 | a system-level object is created (the instance identity, the Root Admin)                    |
 | `unexpected_http_method`         | `warn`   | `method`, `path`                                                                   | a request uses a method the route does not support                                          |
 
-The `authz_failed` fields are a closed vocabulary shared with the permission catalog: `action` is one of `read`,
-`moderate`, `manage`, `use`, `write`, `update`, `update_role`, `create`, `delete` or `patch_credential`; `target` is one
-of `library`, `gallery`, `playlist`, `file`, `upload` or `user`.
+The `authz_failed` fields are a closed vocabulary of the resource-and-grant engine: `action` is the catalog action's
+stored wire name (`REQ-AUTHORIZATION-006`), and `target` is the addressed resource's kind and identifier written
+`<RESOURCE_KIND>:<id>` (for example `GALLERY:12`).
 
 Events with no surface in this server are deliberately absent: import/export, network and TLS failures, payment,
 geolocation and consent, fraud, excessive use, and key rotation.

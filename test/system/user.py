@@ -22,7 +22,11 @@ from harness import (
     register,
 )
 from labels import alternate_flow, boundary, business_rule, negative, positive, recovery, scenario, security
-from mnemorium_client.api.identity import get_permission_summary, post_login
+from mnemorium_client.api.identity import (
+    get_permission_summary,
+    get_resource_permission,
+    post_login,
+)
 from mnemorium_client.models import (
     GetPermissionSummaryAction,
     GetPermissionSummaryResourceKind,
@@ -67,7 +71,6 @@ def test_a_created_account_reads_back_its_profile(server: Sut, root_token: str) 
 
 
 @positive
-@scenario("SCN-USER-011-A")
 @scenario("SCN-USER-023-A")
 def test_the_caller_reads_its_own_account(server: Sut, root_token: str) -> None:
     """The root and a Standard user with no grant each read their own account."""
@@ -1187,3 +1190,69 @@ def test_a_user_account_follows_the_instance_root(server: Sut, root_token: str) 
         "USER",
         "INSTANCE",
     ]
+
+
+@security
+@scenario("SCN-USER-010-F")
+@scenario("SCN-AUTHORIZATION-039-B")
+def test_the_account_collection_needs_its_gate(server: Sut, root_token: str) -> None:
+    """A Standard user with no account-collection grant is refused; an Admin reads every account."""
+    alice_id, alice = provision(server, root_token, f"gate{next(_ACCOUNTS)}")
+    _admin_id, admin = provision(server, root_token, f"gateadmin{next(_ACCOUNTS)}", role="ADMIN")
+
+    refused = server.request("GET", server.href("user"), token=alice)
+    admitted = server.request("GET", server.href("user"), token=admin)
+    every = server.request("GET", server.href("user"), token=root_token)
+
+    assert refused.status_code == 403, f"the collection must be gated: {refused.status_code} {refused.text}"
+    assert "items" not in json.loads(refused.content), "a refused collection must return no account"
+    assert admitted.status_code == 200, f"an Admin must read the collection: {admitted.status_code}"
+    assert every.status_code == 200, f"the Root Admin read failed: {every.status_code}"
+    assert [item["id"] for item in json.loads(admitted.content)["items"]] == [
+        item["id"] for item in json.loads(every.content)["items"]
+    ]
+    assert alice_id in {item["id"] for item in json.loads(admitted.content)["items"]}
+
+
+@security
+@scenario("SCN-USER-023-B")
+@scenario("SCN-AUTHORIZATION-038-C")
+def test_another_account_is_administration(server: Sut, root_token: str) -> None:
+    """A Standard user reading another account is refused with 403, not concealed as 404."""
+    _alice_id, alice = provision(server, root_token, f"readalice{next(_ACCOUNTS)}")
+    bob_id, _bob = provision(server, root_token, f"readbob{next(_ACCOUNTS)}")
+
+    response = server.request("GET", f"{server.href('user')}/{bob_id}", token=alice)
+
+    assert response.status_code == 403, (
+        f"another account must be administration: {response.status_code} {response.text}"
+    )
+
+
+@security
+@scenario("SCN-AUTHORIZATION-043-A")
+@scenario("SCN-AUTHORIZATION-043-B")
+def test_a_created_account_carries_its_administration_grant(server: Sut, root_token: str) -> None:
+    """Creating an account stores the Admin Owner grant that lets an Admin reach it."""
+    alice_id, _alice = provision(server, root_token, f"grant{next(_ACCOUNTS)}")
+    _admin_id, admin = provision(server, root_token, f"grantadmin{next(_ACCOUNTS)}", role="ADMIN")
+
+    permission = get_resource_permission.sync_detailed(
+        "USER",
+        alice_id,
+        client=server.client(root_token),
+    )
+    assert permission.status_code == 200, permission.content
+    grants = json.loads(permission.content)["grants"]
+    seeded = [
+        grant
+        for grant in grants
+        if grant.get("principal", {}).get("kind") == "ROLE" and grant["principal"].get("role") == "ADMIN"
+    ]
+    assert seeded, f"the created account carries no administration grant: {grants}"
+    assert seeded[0]["role"] == "OWNER"
+    assert seeded[0]["child_kind"] == "ALL"
+    assert seeded[0]["effect"] == "ALLOW"
+
+    read = server.request("GET", f"{server.href('user')}/{alice_id}", token=admin)
+    assert read.status_code == 200, f"the Admin must reach the account: {read.status_code} {read.text}"

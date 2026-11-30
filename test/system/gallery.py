@@ -8,6 +8,7 @@ from conftest import (
     SEED_MEDIA_DIRECTORY,
     add_to_gallery,
     auth_path,
+    create_covered_album,
     create_gallery,
     image_file,
     linked_id,
@@ -706,3 +707,35 @@ def test_a_gallery_item_image_and_file_follow_the_item(server: Sut, root_token: 
         "LIBRARY",
         "INSTANCE",
     ]
+
+
+@business_rule
+@scenario("SCN-GALLERY-007-G")
+def test_library_artwork_is_not_gallery_media(server: Sut, root_token: str) -> None:
+    """An image already held as a catalogue cover cannot become gallery media."""
+    _album, _image_id, file = create_covered_album(server, root_token)
+    gallery = create_gallery(server, root_token, f"Cover Refusal {time.time_ns()}")
+
+    refused = add_item(server, root_token, gallery, "image", file["id"])
+    read = server.follow(gallery, "self", token=root_token)
+
+    assert refused.status_code == 409, f"library artwork accepted: {refused.status_code} {refused.text}"
+    assert read.status_code == 200, f"gallery read failed: {read.status_code} {read.text}"
+    assert read.json()["items"] == []
+
+
+@security
+@scenario("SCN-GALLERY-007-H")
+def test_another_callers_orphan_is_not_adoptable(server: Sut, root_token: str) -> None:
+    """An orphan another caller owns is refused and the gallery stores no item."""
+    _alice_id, alice = provision(server, root_token, f"galalice{time.time_ns()}")
+    _bob_id, bob = provision(server, root_token, f"galbob{time.time_ns()}")
+    gallery = create_gallery(server, alice, f"Foreign Orphan {time.time_ns()}")
+    file = image_file(server, bob, "bob-orphan.png")
+
+    refused = add_item(server, alice, gallery, "image", file["id"])
+    read = server.follow(gallery, "self", token=alice)
+
+    assert refused.status_code == 422, f"another caller's orphan accepted: {refused.status_code} {refused.text}"
+    assert read.status_code == 200, f"gallery read failed: {read.status_code} {read.text}"
+    assert read.json()["items"] == []

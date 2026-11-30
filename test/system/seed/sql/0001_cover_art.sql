@@ -389,6 +389,26 @@ SELECT
 FROM resource
 WHERE kind = 'SEASON' AND entity_id = 11015;
 
+-- An AlbumMember relation from the seeded album to a recording it places, so a
+-- read can be lent through the album even when the recording's own visibility
+-- is private.
+INSERT INTO resource_relation (
+    from_resource_id,
+    to_resource_id,
+    kind,
+    position
+)
+SELECT
+    album.resource_id AS from_resource_id,
+    recording.resource_id AS to_resource_id,
+    'ALBUM_MEMBER' AS kind,
+    0 AS position
+FROM resource AS album, resource AS recording
+WHERE
+    album.kind = 'MUSIC_ALBUM' AND album.entity_id = 11003
+    AND recording.kind = 'MUSIC_RECORDING' AND recording.entity_id = 11007
+ON CONFLICT DO NOTHING;
+
 -- A legacy grant naming an asset: the asset gate ignores it, so a cover write
 -- that names this image still refuses even though the caller holds the grant.
 INSERT INTO grant (

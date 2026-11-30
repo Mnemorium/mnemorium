@@ -720,6 +720,11 @@ mod tests {
         include_str!("fixtures/musicbrainz/search_release_group.json");
     const SEARCH_RECORDING: &str = include_str!("fixtures/musicbrainz/search_recording.json");
 
+    const SEARCH_WITHOUT_ARTIST: &str =
+        include_str!("fixtures/musicbrainz/search_without_artist.json");
+
+    const SEARCH_RELEASE: &str = include_str!("fixtures/musicbrainz/search_release.json");
+
     const RELEASE_GROUP: &str = include_str!("fixtures/musicbrainz/release_group.json");
 
     const RELEASE: &str = include_str!("fixtures/musicbrainz/release.json");
@@ -878,6 +883,129 @@ mod tests {
         assert!(candidates.is_empty());
         Ok(())
     }
+
+    // proves: SCN-METADATA-ENRICHMENT-018-B — Business rule
+    #[tokio::test]
+    async fn musicbrainz_release_query_searches_one_edition() -> Result<(), Box<dyn Error>> {
+        // Arrange: only the edition search answers; the album search must never be asked.
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/release"))
+            .and(query_param("query", "release:\"Kind of Blue\""))
+            .respond_with(ResponseTemplate::new(200).set_body_string(SEARCH_RELEASE))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/release-group"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(SEARCH_RELEASE_GROUP))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let provider = provider(&server);
+
+        // Act
+        let candidates = provider
+            .search(&query(MusicKind::Release, "Kind of Blue")?)
+            .await?;
+
+        // Assert: the answers are editions of the album, never the album as a whole.
+        assert!(
+            matches!(candidates.as_slice(), [MusicCandidate::Release { .. }, ..]),
+            "a release query must search one edition, got: {candidates:?}"
+        );
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-002-C — Negative
+    #[tokio::test]
+    async fn musicbrainz_search_reports_an_unreported_artist_and_year_as_absent()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange: the hit carries neither an artist credit nor a first release date.
+        let server = MockServer::start().await;
+        mount_json(&server, "/release-group", SEARCH_WITHOUT_ARTIST).await;
+        let provider = provider(&server);
+
+        // Act
+        let candidates = provider
+            .search(&query(MusicKind::Album, "Untitled Work")?)
+            .await?;
+
+        // Assert
+        assert_eq!(
+            candidates,
+            vec![MusicCandidate::Album {
+                group: None,
+                reference: ExternalRef::new(
+                    ProviderId::MusicBrainz,
+                    "ffffffff-ffff-ffff-ffff-ffffffffffff".to_owned(),
+                ),
+                title: "Untitled Work".to_owned(),
+                year: None,
+            }],
+            "an unreported artist and year must stay absent, never invented"
+        );
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-002-D — Business rule
+    #[tokio::test]
+    async fn musicbrainz_search_maps_a_release_candidate_with_its_album()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange: the edition search names the album, its mediums and its status.
+        let server = MockServer::start().await;
+        mount_json(&server, "/release", SEARCH_RELEASE).await;
+        let provider = provider(&server);
+
+        // Act
+        let candidates = provider
+            .search(&query(MusicKind::Release, "Kind of Blue")?)
+            .await?;
+
+        // Assert
+        assert_eq!(
+            candidates,
+            vec![
+                MusicCandidate::Release {
+                    album: Some(ExternalRef::new(
+                        ProviderId::MusicBrainz,
+                        ALBUM_ID.to_owned(),
+                    )),
+                    group: Some("Miles Davis".to_owned()),
+                    mediums: vec![MediumSummary::new(
+                        MediumFormat::Other("12\" Vinyl".to_owned()),
+                        1,
+                        5,
+                    )],
+                    reference: ExternalRef::new(
+                        ProviderId::MusicBrainz,
+                        "a8b6c4d2-1111-4a2b-9c3d-000000000001".to_owned(),
+                    ),
+                    status: Some(ReleaseStatus::Official),
+                    title: "Kind of Blue".to_owned(),
+                    year: Some(1959),
+                },
+                MusicCandidate::Release {
+                    album: Some(ExternalRef::new(
+                        ProviderId::MusicBrainz,
+                        ALBUM_ID.to_owned(),
+                    )),
+                    group: Some("Miles Davis".to_owned()),
+                    mediums: vec![MediumSummary::new(MediumFormat::Cd, 1, 5)],
+                    reference: ExternalRef::new(
+                        ProviderId::MusicBrainz,
+                        "a8b6c4d2-2222-4a2b-9c3d-000000000002".to_owned(),
+                    ),
+                    status: Some(ReleaseStatus::Official),
+                    title: "Kind of Blue".to_owned(),
+                    year: Some(1997),
+                },
+            ],
+            "every release candidate must carry the album it belongs to"
+        );
+        Ok(())
+    }
+
     #[test]
     fn musicbrainz_artwork_policy_accepts_the_archive_and_rejects_the_api() {
         // Arrange
@@ -1053,6 +1181,43 @@ mod tests {
             Some("Miles Davis")
         );
         assert_eq!(mapped_genres, vec!["cool jazz", "jazz"]);
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-004-D — Business rule
+    #[tokio::test]
+    async fn musicbrainz_lookup_reports_each_mediums_position_format_and_track_count()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let server = MockServer::start().await;
+        mount_json(&server, &format!("/release/{CD_RELEASE_ID}"), RELEASE).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/archive/release/{CD_RELEASE_ID}")))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        let provider = provider(&server);
+        let target = MusicTarget::Release(ExternalRef::new(
+            ProviderId::MusicBrainz,
+            CD_RELEASE_ID.to_owned(),
+        ));
+
+        // Act
+        let metadata = provider.lookup(&target).await?;
+
+        // Assert
+        let Some(MusicMetadata::Release { edition, .. }) = metadata else {
+            return Err("the release lookup must return release metadata".into());
+        };
+        assert_eq!(
+            edition.mediums(),
+            [
+                MediumSummary::new(MediumFormat::Cd, 1, 5),
+                MediumSummary::new(MediumFormat::Cd, 2, 4),
+            ]
+            .as_slice(),
+            "each medium carries its album-scoped position, format and track count"
+        );
         Ok(())
     }
 

@@ -269,6 +269,10 @@ class Sut:
         else:
             path.write_text(text, encoding="utf-8")
 
+    def remove(self, relative: str) -> None:
+        """Remove one file inside the working directory, failing when it is absent."""
+        (self.dir / relative).unlink()
+
     def exists(self, relative: str) -> bool:
         return (self.dir / relative).exists()
 

@@ -186,6 +186,23 @@ impl MusicAlbumRepository for SqlxMusicAlbumRepository<'_> {
         Ok(result.rows_affected() > 0)
     }
 
+    async fn medium_id(
+        &mut self,
+        album_id: NumericID,
+        medium_index: u8,
+    ) -> Result<Option<NumericID>, RepositoryError> {
+        let found = sqlx::query_scalar::<_, NumericID>(
+            "SELECT music_medium_id
+             FROM music_medium
+             WHERE music_album_id = ?1 AND medium_index = ?2",
+        )
+        .bind(album_id)
+        .bind(i64::from(medium_index))
+        .fetch_optional(&mut **self.transaction)
+        .await?;
+        Ok(found)
+    }
+
     async fn save(&mut self, album: MusicAlbum) -> Result<MusicAlbum, RepositoryError> {
         sqlx::query(
             "INSERT INTO music_album (
@@ -2602,6 +2619,119 @@ mod tests {
                 .await?;
         assert_eq!(kept, Some(1));
         assert!(matches!(second, Err(RepositoryError::Conflict)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn medium_id_is_the_album_scoped_identity() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_album(&mut transaction, 1, "Kind of Blue", Some("STUDIO")).await?;
+        seed_album(&mut transaction, 2, "Sketches", None).await?;
+        seed_medium(&mut transaction, 40, 1, 1).await?;
+        seed_medium(&mut transaction, 41, 1, 2).await?;
+        seed_medium(&mut transaction, 42, 2, 1).await?;
+
+        // Act
+        let mut repository = SqlxMusicAlbumRepository::new(&mut transaction);
+        let first = repository.medium_id(1, 1).await?;
+        let second = repository.medium_id(1, 2).await?;
+        let other_album = repository.medium_id(2, 1).await?;
+        let missing = repository.medium_id(1, 3).await?;
+
+        // Assert
+        assert_eq!(first, Some(40));
+        assert_eq!(second, Some(41));
+        assert_eq!(other_album, Some(42));
+        assert_eq!(missing, None);
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-024-F — Recovery
+    #[tokio::test]
+    async fn a_failed_apply_write_stores_no_part_of_the_entry() -> Result<(), Box<dyn Error>> {
+        // Arrange: the write renames the album first, then places a recording that is absent.
+        use crate::domain::port::{
+            LibraryUnitOfWork as _, UnitOfWork as _, UnitOfWorkFactory as _,
+        };
+        use crate::infrastructure::outbound::sqlx::SqlxUnitOfWorkFactory;
+
+        let pool = in_memory_pool().await?;
+        sqlx::query(
+            "INSERT INTO music_album (music_album_id, name, release_date, music_group_id)
+             VALUES (1, 'Kind of Blue', '1959-08-17', 0)",
+        )
+        .execute(&pool)
+        .await?;
+        let factory = SqlxUnitOfWorkFactory::new(pool.clone());
+        let mut write = factory.begin_write().await?;
+        let stored = write
+            .music_albums()
+            .search(&MusicAlbumFilter {
+                id: Some(1),
+                ..MusicAlbumFilter::default()
+            })
+            .await?
+            .into_iter()
+            .next()
+            .ok_or("the seeded album must exist")?;
+        let renamed = MusicAlbum::try_new(
+            1,
+            "A new name".to_owned(),
+            stored.release_date(),
+            stored.production_type(),
+            stored.genre_ids().to_vec(),
+            stored.music_group_id(),
+            stored.music_group_ids().map(<[_]>::to_vec),
+            stored.cover_image_id(),
+            vec![MusicMedium::new(
+                MediumIndex::Digital(1),
+                vec![MusicRecording::try_new(
+                    999,
+                    Some("So What".to_owned()),
+                    None,
+                    20,
+                    10,
+                    None,
+                    TrackIndex::MediumIndex(0),
+                )?],
+            )],
+        )?;
+
+        // Act: a later statement of the write fails, and the apply discards the unit of work.
+        let failure = write.music_albums().save(renamed).await;
+        write.rollback().await?;
+
+        // Assert: no field of the entry changed.
+        assert!(
+            matches!(failure, Err(RepositoryError::DataIntegrityViolation)),
+            "the unknown recording must fail the later write"
+        );
+        let mut read = factory.begin().await?;
+        let unchanged = read
+            .music_albums()
+            .search(&MusicAlbumFilter {
+                id: Some(1),
+                ..MusicAlbumFilter::default()
+            })
+            .await?
+            .into_iter()
+            .next()
+            .ok_or("the album must still exist")?;
+        assert_eq!(
+            unchanged.name(),
+            "Kind of Blue",
+            "the name changed by the failed write must be rolled back"
+        );
+        assert_eq!(unchanged.release_date(), stored.release_date());
+        assert_eq!(unchanged.production_type(), stored.production_type());
+        assert_eq!(unchanged.genre_ids(), stored.genre_ids());
+        assert_eq!(unchanged.cover_image_id(), stored.cover_image_id());
+        assert_eq!(unchanged.music_group_id(), stored.music_group_id());
+        assert!(
+            unchanged.mediums().is_empty(),
+            "the medium the failed write placed must not be stored"
+        );
         Ok(())
     }
 }

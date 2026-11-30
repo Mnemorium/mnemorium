@@ -806,6 +806,40 @@ mod tests {
         assert_eq!(failure.classification(), "unavailable");
         Ok(())
     }
+
+    // proves: SCN-METADATA-ENRICHMENT-005-A — Positive
+    #[tokio::test]
+    async fn tmdb_lookup_returns_the_poster_as_image_content() -> Result<(), Box<dyn Error>> {
+        // Arrange: the film names a poster and the address answers PNG bytes.
+        let server = MockServer::start().await;
+        mount_json(&server, "/movie/27205", MOVIE).await;
+        Mock::given(method("GET"))
+            .and(path("/poster.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(ARTWORK.to_vec()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let provider = provider(&server, TEST_TIMEOUT);
+        let target = Target::Movie(ExternalRef::new(ProviderId::Tmdb, "27205".to_owned()));
+
+        // Act
+        let metadata = provider.lookup(&target).await?;
+
+        // Assert
+        let Some(MediaMetadata::Movie { artwork, .. }) = metadata else {
+            return Err("a film lookup must yield film metadata".into());
+        };
+        assert_eq!(
+            artwork,
+            Some(crate::domain::model::Artwork::new(
+                ARTWORK.to_vec(),
+                "image/png".to_owned(),
+            )),
+            "artwork must be the image content and its media type, not the provider address"
+        );
+        Ok(())
+    }
+
     // proves: SCN-METADATA-ENRICHMENT-005-B — Alternate flow
     #[tokio::test]
     #[traced_test]

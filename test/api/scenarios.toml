@@ -25,6 +25,10 @@
 # - `protected_operation_check` (`hooks.py`) — every operation declaring `bearer_auth` is probed once with no
 #   credentials, which answers the `401` envelope with its bearer challenge.
 # - `hypermedia_body_check` (`hooks.py`) — a request carrying `_links`/`_embedded` is decided on its business data.
+# - `resource_address_check` (`hooks.py`) — a `200` from `/permission/resource/{kind}/{id}` echoes the addressed kind
+#   and identifier in `address`, so the decision was resolved from stored state.
+# - `stored_kind_check` (`hooks.py`) — the same address under another declared kind answers `404`, never a body for
+#   another row.
 # - Schemathesis `content_type_conformance` — the served media type is the one the document declares for the operation.
 # - Schemathesis `negative_data_rejection` / `positive_data_acceptance` — the declared status answers a generated invalid
 #   or valid value, per `expected-statuses` in `schemathesis.toml`.
@@ -32,6 +36,11 @@
 # The value is the kind of proof, from the same closed set the `@scenario` decorator uses.
 
 [scenarios]
+
+# `resource_address_check` (`hooks.py`): a permission read echoes the stored address.
+"SCN-AUTHORIZATION-001-A" = "Positive"
+# `stored_kind_check` (`hooks.py`): a swapped kind answers 404, never another row.
+"SCN-AUTHORIZATION-001-B" = "Security"
 
 # `request_body_contract_check` (`hooks.py`): every operation with a JSON body is probed once for its three refusals.
 "SCN-API-002-A" = "Negative"

@@ -30,6 +30,11 @@ pub(crate) trait ResourceRepository: Send + Sync {
         address: ResourceRef,
     ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
 
+    fn find(
+        &mut self,
+        address: ResourceRef,
+    ) -> impl Future<Output = Result<Option<Resource>, RepositoryError>> + Send;
+
     fn reassign_owner(
         &mut self,
         address: ResourceRef,
@@ -85,6 +90,13 @@ impl<T: ResourceRepository + ?Sized> ResourceRepository for &mut T {
         address: ResourceRef,
     ) -> impl Future<Output = Result<bool, RepositoryError>> + Send {
         (**self).delete(address)
+    }
+
+    fn find(
+        &mut self,
+        address: ResourceRef,
+    ) -> impl Future<Output = Result<Option<Resource>, RepositoryError>> + Send {
+        (**self).find(address)
     }
 
     fn reassign_owner(

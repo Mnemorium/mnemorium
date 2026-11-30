@@ -229,6 +229,17 @@ mod test_helpers {
                             );
                             Box::pin(async move { Ok(resource) })
                         });
+                        resources.expect_find().returning(|address| {
+                            let resource = crate::domain::model::Resource::from_stored(
+                                1,
+                                address.kind(),
+                                address.id(),
+                                Some(1),
+                                None,
+                                crate::domain::model::Visibility::Private,
+                            );
+                            Box::pin(async move { Ok(Some(resource)) })
+                        });
                         resources
                     })();
                     resources

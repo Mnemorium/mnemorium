@@ -788,8 +788,8 @@ fn media_kind(mime_type_id: &str) -> Option<MediaKind> {
 mod tests {
     use super::*;
     use crate::domain::model::{
-        AudioError, FileError, MimeType, Orientation, Origin, Resource, ResourceKind, Role, User,
-        Visibility,
+        AudioError, FileError, MimeType, Orientation, Origin, Resource, ResourceKind, Role,
+        ScanType, User, Visibility,
     };
     use rstest::fixture;
 
@@ -2107,6 +2107,7 @@ mod tests {
         Ok(())
     }
 
+    // proves: SCN-MEDIA-INGEST-010-A — Recovery
     #[tokio::test]
     async fn scan_completes_a_registered_audio_file_without_its_row() -> Result<(), Box<dyn Error>>
     {
@@ -2532,6 +2533,7 @@ mod tests {
         Ok(())
     }
 
+    // proves: SCN-AUDIO-002-D — Negative
     #[tokio::test]
     async fn an_audio_row_rejects_present_and_invalid_measurements() {
         // Act
@@ -2662,5 +2664,209 @@ mod tests {
             sample_rate_nan,
             Err(AudioError::SampleRateHzNotFinite)
         ));
+    }
+
+    // proves: SCN-VIDEO-002-D — Negative
+    #[tokio::test]
+    async fn a_video_row_rejects_an_unrepresentable_measurement() {
+        // Act: the content reports a measurement no stored video can represent.
+        let duration_nan = Video::try_new(
+            1,
+            f64::NAN,
+            "H264".to_owned(),
+            30,
+            640,
+            480,
+            "YCbCr".to_owned(),
+            ScanType::Progressive,
+            2,
+            None,
+        );
+        let duration_positive_infinity = Video::try_new(
+            2,
+            f64::INFINITY,
+            "H264".to_owned(),
+            30,
+            640,
+            480,
+            "YCbCr".to_owned(),
+            ScanType::Progressive,
+            3,
+            None,
+        );
+        let duration_negative = Video::try_new(
+            3,
+            -1.0f64,
+            "H264".to_owned(),
+            30,
+            640,
+            480,
+            "YCbCr".to_owned(),
+            ScanType::Progressive,
+            4,
+            None,
+        );
+        let frame_count_not_positive = Video::try_new(
+            4,
+            1_000.0f64,
+            "H264".to_owned(),
+            0,
+            640,
+            480,
+            "YCbCr".to_owned(),
+            ScanType::Progressive,
+            5,
+            None,
+        );
+        let width_not_positive = Video::try_new(
+            5,
+            1_000.0f64,
+            "H264".to_owned(),
+            30,
+            0,
+            480,
+            "YCbCr".to_owned(),
+            ScanType::Progressive,
+            6,
+            None,
+        );
+        let height_not_positive = Video::try_new(
+            6,
+            1_000.0f64,
+            "H264".to_owned(),
+            30,
+            640,
+            0,
+            "YCbCr".to_owned(),
+            ScanType::Progressive,
+            7,
+            None,
+        );
+
+        // Assert: no video carrying that measurement is reported.
+        assert!(
+            duration_nan.is_err(),
+            "a non-finite duration must be refused"
+        );
+        assert!(
+            duration_positive_infinity.is_err(),
+            "a non-finite duration must be refused"
+        );
+        assert!(
+            duration_negative.is_err(),
+            "a negative duration must be refused"
+        );
+        assert!(
+            frame_count_not_positive.is_err(),
+            "a non-positive frame count must be refused"
+        );
+        assert!(
+            width_not_positive.is_err(),
+            "a non-positive width must be refused"
+        );
+        assert!(
+            height_not_positive.is_err(),
+            "a non-positive height must be refused"
+        );
+    }
+
+    // proves: SCN-MEDIA-INGEST-015-B — Recovery
+    #[tokio::test]
+    async fn scan_retains_the_record_of_every_failed_removal_and_continues()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange: two registered files are gone from the root and neither deletion succeeds.
+        let first = registered_file("gone.png", "image/png", 3)?;
+        let second = File::try_new(
+            8,
+            "also-gone.png".to_owned(),
+            0,
+            false,
+            "image/png".to_owned(),
+            NaiveDate::from_ymd_opt(2026, 10, 28).unwrap_or_default(),
+            3,
+            instant(),
+            None,
+            None,
+        )?;
+        let mut source = MockMediaSource::new();
+        source
+            .expect_walk()
+            .times(1)
+            .returning(|| Box::pin(async { Ok(Some(Vec::<MediaEntry>::new())) }));
+        let (failing_first, failing_second) = (move || -> (TestUow, TestUow) {
+            let failing = move || -> TestUow {
+                let mut uow = TestUow::default();
+                uow.images
+                    .expect_search()
+                    .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                uow.videos
+                    .expect_search()
+                    .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                uow.audios
+                    .expect_search()
+                    .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+                uow.files
+                    .expect_delete()
+                    .times(1)
+                    .returning(|_| Box::pin(async { Err(RepositoryError::OperationFailed) }));
+                uow.galleries
+                    .expect_delete_item()
+                    .returning(|_| Box::pin(async { Ok(false) }));
+                uow.images
+                    .expect_delete()
+                    .returning(|_| Box::pin(async { Ok(false) }));
+                uow.videos
+                    .expect_delete()
+                    .returning(|_| Box::pin(async { Ok(false) }));
+                uow.audios
+                    .expect_delete()
+                    .returning(|_| Box::pin(async { Ok(false) }));
+                uow
+            };
+            (failing(), failing())
+        })();
+        let first_rolled_back = Arc::clone(&failing_first.rolled_back);
+        let first_committed = Arc::clone(&failing_first.committed);
+        let second_rolled_back = Arc::clone(&failing_second.rolled_back);
+        let second_committed = Arc::clone(&failing_second.committed);
+        let use_case = use_case(
+            factory(vec![
+                (move |files: Vec<File>| -> TestUow {
+                    let mut uow = TestUow::default();
+                    uow.files.expect_search().times(1).returning(move |_| {
+                        let found = files.clone();
+                        Box::pin(async move { Ok(found) })
+                    });
+                    uow.mime_types
+                        .expect_search()
+                        .times(1)
+                        .returning(|_| Box::pin(async { Ok(supported_mime_types()) }));
+                    uow
+                })(vec![first, second]),
+                failing_first,
+                failing_second,
+            ]),
+            source,
+            MockContentTypeSniffer::new(),
+            MockMediaProbe::new(),
+        );
+
+        // Act
+        let report = use_case
+            .execute(IngestMediaCommand::new(IngestRequest::Scan))
+            .await?;
+
+        // Assert: both records are retained and both reported missing, so the scan continued.
+        assert_eq!(report.missing(), 2);
+        assert_eq!(report.removed(), 0);
+        assert!(
+            first_rolled_back.load(Ordering::SeqCst) && second_rolled_back.load(Ordering::SeqCst),
+            "a failed removal must discard its unit of work"
+        );
+        assert!(
+            !first_committed.load(Ordering::SeqCst) && !second_committed.load(Ordering::SeqCst),
+            "a failed removal must store nothing"
+        );
+        Ok(())
     }
 }

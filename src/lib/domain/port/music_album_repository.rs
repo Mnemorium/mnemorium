@@ -41,6 +41,12 @@ pub(crate) trait MusicAlbumRepository: Send + Sync {
         filter: &MusicRecordingFilter,
     ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
 
+    fn medium_id(
+        &mut self,
+        album_id: NumericID,
+        medium_index: u8,
+    ) -> impl Future<Output = Result<Option<NumericID>, RepositoryError>> + Send;
+
     fn save(
         &mut self,
         album: MusicAlbum,
@@ -94,6 +100,14 @@ impl<T: MusicAlbumRepository + ?Sized> MusicAlbumRepository for &mut T {
         filter: &MusicRecordingFilter,
     ) -> impl Future<Output = Result<bool, RepositoryError>> + Send {
         (**self).delete_recording(filter)
+    }
+
+    fn medium_id(
+        &mut self,
+        album_id: NumericID,
+        medium_index: u8,
+    ) -> impl Future<Output = Result<Option<NumericID>, RepositoryError>> + Send {
+        (**self).medium_id(album_id, medium_index)
     }
 
     fn save(

@@ -236,6 +236,124 @@ mod tests {
         assert!(candidates.is_empty(), "a miss is not a failure");
         Ok(())
     }
+
+    // proves: SCN-METADATA-ENRICHMENT-013-D — Error handling
+    #[tokio::test]
+    async fn failover_reports_the_first_failure_when_every_link_fails() -> Result<(), Box<dyn Error>>
+    {
+        // Arrange: both links fail, each with its own classification.
+        let chain = FailoverVideoMetadataProvider::new(vec![
+            (
+                ProviderId::Tmdb,
+                (move || -> MockVideoMetadataProvider {
+                    let mut provider = MockVideoMetadataProvider::new();
+                    provider
+                        .expect_search()
+                        .times(1)
+                        .returning(|_| Box::pin(async { Err(ExternalServiceError::RateLimited) }));
+                    provider.expect_lookup().times(0);
+                    provider
+                })(),
+            ),
+            (
+                ProviderId::Omdb,
+                (move || -> MockVideoMetadataProvider {
+                    let mut provider = MockVideoMetadataProvider::new();
+                    provider
+                        .expect_search()
+                        .times(1)
+                        .returning(|_| Box::pin(async { Err(ExternalServiceError::Timeout) }));
+                    provider.expect_lookup().times(0);
+                    provider
+                })(),
+            ),
+        ]);
+
+        // Act
+        let failure = chain
+            .search(&query()?)
+            .await
+            .err()
+            .ok_or("a failed search must report an error")?;
+
+        // Assert: the first provider's failure is what the caller sees.
+        assert_eq!(failure.classification(), "rate_limited");
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-013-E — Error handling
+    #[tokio::test]
+    async fn failover_asks_a_failing_provider_once_and_moves_on() -> Result<(), Box<dyn Error>> {
+        // Arrange: the first link fails and the second answers, with one call expected each.
+        let chain = FailoverVideoMetadataProvider::new(vec![
+            (
+                ProviderId::Tmdb,
+                (move || -> MockVideoMetadataProvider {
+                    let mut provider = MockVideoMetadataProvider::new();
+                    provider
+                        .expect_search()
+                        .times(1)
+                        .returning(|_| Box::pin(async { Err(ExternalServiceError::Unavailable) }));
+                    provider.expect_lookup().times(0);
+                    provider
+                })(),
+            ),
+            (
+                ProviderId::Omdb,
+                (move || -> MockVideoMetadataProvider {
+                    let mut provider = MockVideoMetadataProvider::new();
+                    provider
+                        .expect_search()
+                        .times(1)
+                        .returning(|_| Box::pin(async { Ok(vec![candidate()]) }));
+                    provider.expect_lookup().times(0);
+                    provider
+                })(),
+            ),
+        ]);
+
+        // Act
+        let candidates = chain.search(&query()?).await?;
+
+        // Assert
+        assert_eq!(candidates, vec![candidate()]);
+        Ok(())
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-013-F — Negative
+    #[tokio::test]
+    async fn failover_does_not_advance_past_an_invalid_request() -> Result<(), Box<dyn Error>> {
+        // Arrange: the first link rejects the request the system formed as invalid.
+        let mut second = MockVideoMetadataProvider::new();
+        second.expect_search().times(0);
+        second.expect_lookup().times(0);
+        let chain = FailoverVideoMetadataProvider::new(vec![
+            (
+                ProviderId::Tmdb,
+                (move || -> MockVideoMetadataProvider {
+                    let mut provider = MockVideoMetadataProvider::new();
+                    provider.expect_search().times(1).returning(|_| {
+                        Box::pin(async { Err(ExternalServiceError::InvalidRequest) })
+                    });
+                    provider.expect_lookup().times(0);
+                    provider
+                })(),
+            ),
+            (ProviderId::Omdb, second),
+        ]);
+
+        // Act
+        let failure = chain
+            .search(&query()?)
+            .await
+            .err()
+            .ok_or("an invalid request must report an error")?;
+
+        // Assert
+        assert_eq!(failure.classification(), "invalid_request");
+        Ok(())
+    }
+
     // proves: SCN-METADATA-ENRICHMENT-008-A — Business rule
     #[tokio::test]
     async fn lookup_routes_to_the_reference_provider() -> Result<(), Box<dyn Error>> {

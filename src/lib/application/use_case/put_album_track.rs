@@ -1,8 +1,10 @@
 //! The `PutAlbumTrack` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::{OwnerScope, prune_playlists_for};
-use crate::domain::model::{ChildKind, ResourceKind, ResourceRef};
+use crate::application::{
+    HolderError, OwnerScope, adopt_asset, ensure_resource, prune_playlists_for,
+};
+use crate::domain::model::{ChildKind, ResourceKind, ResourceRef, Visibility};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -14,7 +16,8 @@ use crate::domain::model::{Action, MusicMedium, MusicRecording, TrackIndex};
 use crate::domain::port::{
     IdentityUnitOfWork, LibraryUnitOfWork, MusicAlbumFilter, MusicAlbumRepository as _,
     MusicPlaylistFilter, MusicPlaylistRepository as _, MusicRecordingFilter, RepositoryError,
-    UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _, UserUnitOfWork,
+    ResourceRepository as _, UnitOfWork as _, UnitOfWorkFactory, UserFilter, UserRepository as _,
+    UserUnitOfWork,
 };
 
 pub(crate) struct PutAlbumTrack<F> {
@@ -166,6 +169,75 @@ where
                         }
                     })?
                     .ok_or(PutAlbumTrackError::NoSuchMedium)?;
+
+                let medium_id = unit_of_work
+                    .music_albums()
+                    .medium_id(album.id(), command.medium_index())
+                    .await
+                    .map_err(|error| PutAlbumTrackError::Unknown(error.into()))?
+                    .ok_or(PutAlbumTrackError::NoSuchMedium)?;
+
+                ensure_resource(
+                    &mut unit_of_work,
+                    ResourceRef::new(ResourceKind::MusicAlbum, album.id()),
+                    ResourceRef::new(ResourceKind::Catalogue, 0),
+                    Visibility::Public,
+                )
+                .await
+                .map_err(|error| match error {
+                    HolderError::Conflict => PutAlbumTrackError::Conflict,
+                    HolderError::Unknown(source) => PutAlbumTrackError::Unknown(source),
+                })?;
+                let medium_resource_id = ensure_resource(
+                    &mut unit_of_work,
+                    ResourceRef::new(ResourceKind::MusicMedium, medium_id),
+                    ResourceRef::new(ResourceKind::MusicAlbum, album.id()),
+                    Visibility::Public,
+                )
+                .await
+                .map_err(|error| match error {
+                    HolderError::Conflict => PutAlbumTrackError::Conflict,
+                    HolderError::Unknown(source) => PutAlbumTrackError::Unknown(source),
+                })?;
+                let recording_address =
+                    ResourceRef::new(ResourceKind::MusicRecording, command.recording_id());
+                let recording_resource_id = ensure_resource(
+                    &mut unit_of_work,
+                    recording_address,
+                    ResourceRef::new(ResourceKind::MusicMedium, medium_id),
+                    Visibility::Public,
+                )
+                .await
+                .map_err(|error| match error {
+                    HolderError::Conflict => PutAlbumTrackError::Conflict,
+                    HolderError::Unknown(source) => PutAlbumTrackError::Unknown(source),
+                })?;
+                unit_of_work
+                    .resources()
+                    .reassign_owner(recording_address, None, Some(medium_resource_id))
+                    .await
+                    .map_err(|error| PutAlbumTrackError::Unknown(error.into()))?;
+                let audio_address = ResourceRef::new(ResourceKind::Audio, recorded.audio_id());
+                let audio_is_free = unit_of_work
+                    .resources()
+                    .find(audio_address)
+                    .await
+                    .map_err(|error| PutAlbumTrackError::Unknown(error.into()))?
+                    .is_none_or(|resource| resource.auth_parent_id().is_none());
+                if audio_is_free {
+                    adopt_asset(
+                        &mut unit_of_work,
+                        audio_address,
+                        recorded.file_id(),
+                        recording_resource_id,
+                        Some(0),
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        HolderError::Conflict => PutAlbumTrackError::Conflict,
+                        HolderError::Unknown(source) => PutAlbumTrackError::Unknown(source),
+                    })?;
+                }
 
                 let owners = unit_of_work
                     .music_playlists()
@@ -328,6 +400,10 @@ mod tests {
                     })
             })
             .return_once(|_, medium| Box::pin(async move { Ok(Some(medium)) }));
+        albums
+            .expect_medium_id()
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(Some(1)) }));
         (move |albums: &mut MockMusicAlbumRepository, album: MusicAlbum| {
             albums.expect_search().times(1).return_once(move |_| {
                 let found = album.clone();
@@ -411,6 +487,10 @@ mod tests {
             .expect_save_medium()
             .times(1)
             .return_once(|_, medium| Box::pin(async move { Ok(Some(medium)) }));
+        albums
+            .expect_medium_id()
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(Some(1)) }));
         (move |albums: &mut MockMusicAlbumRepository, album: MusicAlbum| {
             albums.expect_search().times(1).return_once(move |_| {
                 let found = album.clone();
@@ -492,6 +572,10 @@ mod tests {
             .expect_save_medium()
             .times(1)
             .return_once(|_, medium| Box::pin(async move { Ok(Some(medium)) }));
+        albums
+            .expect_medium_id()
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(Some(1)) }));
         (move |albums: &mut MockMusicAlbumRepository, album: MusicAlbum| {
             albums.expect_search().times(1).return_once(move |_| {
                 let found = album.clone();

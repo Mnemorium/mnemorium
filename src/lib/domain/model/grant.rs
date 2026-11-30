@@ -183,6 +183,11 @@ impl Grant {
     }
 
     #[must_use]
+    pub(crate) fn is_role(&self) -> bool {
+        matches!(self.principal, Principal::Role(_))
+    }
+
+    #[must_use]
     pub(crate) fn matches(&self, action: Action, child_kind: Option<ChildKind>) -> bool {
         if !self.role.includes(action) {
             return false;

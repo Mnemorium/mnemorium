@@ -169,6 +169,7 @@ mod tests {
         )?)
     }
 
+    // proves: SCN-AUTHORIZATION-036-B — Business rule
     #[tokio::test]
     #[traced_test]
     async fn a_domain_rejection_is_recorded_once_by_its_caller() -> Result<(), Box<dyn Error>> {
@@ -230,6 +231,50 @@ mod tests {
                 if !line.contains(field) {
                     return Err(format!("the denial event must carry {field}"));
                 }
+            }
+            Ok(())
+        });
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-036-A — Error handling
+    #[tokio::test]
+    #[traced_test]
+    async fn a_storage_error_denies_with_concealment_and_records_one_denial()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange: the grant read fails.
+        let mut resources = MockResourceRepository::new();
+        resources
+            .expect_search()
+            .times(1)
+            .returning(|_, _| Box::pin(async { Err(RepositoryError::OperationFailed) }));
+
+        // Act
+        let decision = authorize(
+            &mut resources,
+            &caller()?,
+            ResourceRef::new(ResourceKind::Gallery, 7),
+            Action::View,
+            None,
+        )
+        .await;
+
+        // Assert: the decision denies with concealment and records exactly one denial.
+        let Some(AuthorizationError::Denied(denied)) = decision.err() else {
+            return Err("a storage error must deny".into());
+        };
+        assert!(denied.conceals());
+        logs_assert(|lines: &[&str]| {
+            let ours: Vec<&str> = lines
+                .iter()
+                .copied()
+                .filter(|line| line.contains("event=\"authz_failed\""))
+                .collect();
+            if ours.len() != 1 {
+                return Err(format!(
+                    "a storage error must record exactly one authz_failed (found {})",
+                    ours.len()
+                ));
             }
             Ok(())
         });
