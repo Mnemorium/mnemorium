@@ -1,3 +1,9 @@
+## [0.40.7](https://github.com/Mnemorium/mnemorium/compare/v0.40.6...v0.40.7) (2026-11-30)
+
+### Bug Fixes
+
+* **spec:** correct the specification drift and prove every changed scenario ([#444](https://github.com/Mnemorium/mnemorium/issues/444)) ([0539b01](https://github.com/Mnemorium/mnemorium/commit/0539b01dace935b3f6967ae980378d29d3ea46b3))
+
 ## [0.40.6](https://github.com/Mnemorium/mnemorium/compare/v0.40.5...v0.40.6) (2026-11-29)
 
 ### Bug Fixes
