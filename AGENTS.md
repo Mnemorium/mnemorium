@@ -82,9 +82,9 @@ See `docs/development/TechnicalDesign.md` § 6 (Documentation), `DOC-001` for th
 code-example conventions: an example cites the source it restates, tracks that
 code, and marks elided regions with `// [...]`.
 
-The permissions guide — the action catalog, the five scopes, the resolution
-order, the Root Admin and upload rules, denial semantics and the administration
-API — is `docs/Permissions.md`.
+The permissions guide — the action catalog, the resource tree and grants, the
+resolution order, the Root Admin, asset-holder and upload rules, denial
+semantics and the administration API — is `docs/Permissions.md`.
 
 ## Logging
 

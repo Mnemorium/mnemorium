@@ -85,8 +85,8 @@ the typed asset backed by the file when that row exists, and SHALL omit that lin
 The system SHALL return the **Stored files** a **Caller** may `Discover` as a paginated collection, optionally
 restricted to one exact root-relative path. Each item SHALL be the single-file representation. A stored file SHALL be
 discoverable only through its holder: a file whose typed asset's holder is not readable by the caller, and a file with
-no holder, SHALL be absent unless the caller owns it or is the root. An `ENRICHED` file SHALL follow the same rule as
-any other. A stored file the caller may not discover SHALL be absent from the collection rather than an error.
+no holder, SHALL be absent unless the caller owns it or is the root. A scanned file SHALL follow the same rule as any
+other. A stored file the caller may not discover SHALL be absent from the collection rather than an error.
 
 #### Scenario: SCN-FILE-004-A — A caller lists the files it may discover
 
@@ -111,5 +111,5 @@ any other. A stored file the caller may not discover SHALL be absent from the co
 
 #### Scenario: SCN-FILE-004-E — An enriched file is not exempt
 
-- **WHEN** an `ENRICHED` file is backed by a typed asset whose holder the caller may not read
+- **WHEN** a stored file is backed by a typed asset whose holder the caller may not read
 - **THEN** the file is absent from the collection exactly as any other file would be

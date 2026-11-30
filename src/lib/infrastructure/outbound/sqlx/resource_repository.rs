@@ -299,6 +299,19 @@ impl ResourceRepository for SqlxResourceRepository<'_> {
         Ok(result.rows_affected() > 0)
     }
 
+    async fn find(&mut self, address: ResourceRef) -> Result<Option<Resource>, RepositoryError> {
+        let row = sqlx::query_as::<_, ResourceRow>(
+            "SELECT resource_id, kind, entity_id, owner_id, auth_parent_id, visibility
+             FROM resource
+             WHERE kind = ?1 AND entity_id = ?2",
+        )
+        .bind(address.kind().as_wire())
+        .bind(address.id())
+        .fetch_optional(&mut **self.transaction)
+        .await?;
+        row.map(|stored| stored_resource(&stored)).transpose()
+    }
+
     async fn reassign_owner(
         &mut self,
         address: ResourceRef,
@@ -615,6 +628,8 @@ mod tests {
     use rstest::rstest;
     use std::error::Error;
     use std::io;
+    use std::time::Duration;
+    use tokio::time::timeout;
 
     #[tokio::test]
     async fn insert_then_load_reads_the_resource_chain_and_grants() -> Result<(), Box<dyn Error>> {
@@ -1323,6 +1338,195 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![11, 10],
             "results follow the caller's order, and a missing resource is absent"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn find_returns_the_stored_resource_and_none_for_an_unknown_address()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 5).await?;
+        let created = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .create(NewResource {
+                    auth_parent: None,
+                    entity_id: 10,
+                    kind: ResourceKind::Gallery,
+                    owner_id: Some(5),
+                    visibility: Visibility::Private,
+                })
+                .await?
+        };
+
+        // Act
+        let found = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .find(ResourceRef::new(ResourceKind::Gallery, 10))
+                .await?
+        };
+        let missing = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .find(ResourceRef::new(ResourceKind::Gallery, 11))
+                .await?
+        };
+
+        // Assert
+        assert_eq!(
+            found.map(|resource| resource.resource_id()),
+            Some(created.resource_id())
+        );
+        assert!(missing.is_none());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-004-A — Boundary
+    // proves: SCN-AUTHORIZATION-004-B — Boundary
+    #[tokio::test]
+    async fn resource_repository_search_stops_at_the_thirty_second_edge()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange: the root at 1 carries the only grant and a 33-gallery chain hangs below it.
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 5).await?;
+        sqlx::query(
+            "WITH RECURSIVE chain(step, resource_id) AS (
+                 SELECT 1, 1001
+                 UNION ALL
+                 SELECT step + 1, resource_id + 1 FROM chain WHERE step < 33
+             )
+             INSERT INTO resource (resource_id, kind, entity_id, owner_id, auth_parent_id, visibility)
+             SELECT resource_id, 'GALLERY', resource_id, NULL, NULL, 'PRIVATE' FROM chain",
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE resource
+             SET auth_parent_id = CASE WHEN resource_id = 1001 THEN 1 ELSE resource_id - 1 END
+             WHERE resource_id BETWEEN 1001 AND 1033",
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO grant (principal_kind, principal_id, resource_id, role, child_kind, effect)
+             VALUES ('USER', 5, 1, 'VIEWER', 'ALL', 'ALLOW')",
+        )
+        .execute(&mut *transaction)
+        .await?;
+        let caller = User::try_new(5, "user5".to_owned(), None, 5, Role::Standard)?;
+
+        // Act
+        let admitted = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .search(
+                    &ResourceFilter {
+                        entity_id: Some(1032),
+                        kind: Some(ResourceKind::Gallery),
+                        ..ResourceFilter::default()
+                    },
+                    &caller,
+                )
+                .await?
+        };
+        let refused = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            repository
+                .search(
+                    &ResourceFilter {
+                        entity_id: Some(1033),
+                        kind: Some(ResourceKind::Gallery),
+                        ..ResourceFilter::default()
+                    },
+                    &caller,
+                )
+                .await
+        };
+
+        // Assert: the 32nd edge reaches the instance root and the grant stored on it...
+        let deepest = admitted
+            .into_iter()
+            .next()
+            .ok_or_else(|| io::Error::other("the 32nd resource must resolve"))?;
+        assert_eq!(
+            deepest.ancestors().len(),
+            32,
+            "unexpected depth, got: {deepest:?}"
+        );
+        assert_eq!(
+            deepest.ancestors().last().map(Resource::kind),
+            Some(ResourceKind::Instance),
+            "the 32nd edge must reach the instance root"
+        );
+        assert_eq!(
+            deepest.grants().len(),
+            1,
+            "the only allowing grant sits on the instance root, got: {deepest:?}"
+        );
+        // Assert: the 33rd edge is refused, and the application maps that failed read to a denial.
+        assert!(
+            matches!(refused, Err(RepositoryError::DataIntegrityViolation)),
+            "the walk must stop at the 32nd edge and deny, got: {refused:?}"
+        );
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-004-C — Boundary
+    #[tokio::test]
+    async fn resource_repository_search_terminates_on_a_cycled_chain() -> Result<(), Box<dyn Error>>
+    {
+        // Arrange: two galleries whose authorization parents name each other.
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 5).await?;
+        sqlx::query(
+            "INSERT INTO resource (resource_id, kind, entity_id, owner_id, auth_parent_id, visibility)
+             VALUES (3001, 'GALLERY', 3001, NULL, NULL, 'PRIVATE'),
+                    (3002, 'GALLERY', 3002, NULL, NULL, 'PRIVATE')",
+        )
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE resource
+             SET auth_parent_id = CASE resource_id WHEN 3001 THEN 3002 ELSE 3001 END
+             WHERE resource_id IN (3001, 3002)",
+        )
+        .execute(&mut *transaction)
+        .await?;
+        let caller = User::try_new(5, "user5".to_owned(), None, 5, Role::Standard)?;
+        let filter = ResourceFilter {
+            entity_id: Some(3001),
+            kind: Some(ResourceKind::Gallery),
+            ..ResourceFilter::default()
+        };
+        let addresses = [ResourceRef::new(ResourceKind::Gallery, 3001)];
+
+        // Act: both walks must return instead of spinning on the cycle.
+        let walked = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            let walk = repository.search(&filter, &caller);
+            timeout(Duration::from_secs(5), walk)
+                .await
+                .map_err(|_| io::Error::other("the walk must return"))?
+        };
+        let batched = {
+            let mut repository = SqlxResourceRepository::new(&mut transaction);
+            let batch = repository.search_many(&addresses, &caller);
+            timeout(Duration::from_secs(5), batch)
+                .await
+                .map_err(|_| io::Error::other("the batched walk must return"))?
+        };
+
+        // Assert: each resource is visited once and the second visit is refused.
+        assert!(
+            matches!(walked, Err(RepositoryError::DataIntegrityViolation)),
+            "the row-by-row walk must refuse a second visit, got: {walked:?}"
+        );
+        assert!(
+            matches!(batched, Err(RepositoryError::DataIntegrityViolation)),
+            "the batched walk must refuse a second visit, got: {batched:?}"
         );
         Ok(())
     }

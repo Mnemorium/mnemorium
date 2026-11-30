@@ -202,6 +202,19 @@ VALUES
 (13220, 'movie-cover-03.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 13120),
 (13221, 'movie-cover-04.png', 64, 64, 'SQUARE', '2020-01-01', 'LIBRARY', 13121);
 
+-- Every seeded video is a resource; a free video stays unheld so a creation
+-- can adopt it, while a film's video is held by that film below.
+INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
+SELECT
+    'VIDEO' AS kind,
+    video_id AS entity_id,
+    0 AS owner_id,
+    NULL AS auth_parent_id,
+    'PRIVATE' AS visibility
+FROM video
+WHERE video_id BETWEEN 13201 AND 13217
+ON CONFLICT DO NOTHING;
+
 INSERT INTO resource (kind, entity_id, owner_id, auth_parent_id, visibility)
 VALUES
 ('IMAGE', 13218, 10000, NULL, 'PRIVATE'),
@@ -290,3 +303,23 @@ SELECT
     'PUBLIC' AS visibility
 FROM movie
 WHERE movie_id BETWEEN 13011 AND 13020;
+
+-- A film holds the video it names.
+UPDATE resource
+SET
+    owner_id = 0,
+    auth_parent_id = (
+        SELECT movie_resource.resource_id
+        FROM movie
+        INNER JOIN resource AS movie_resource
+            ON
+                movie_resource.kind = 'MOVIE'
+                AND movie.movie_id = movie_resource.entity_id
+        WHERE movie.video_id = resource.entity_id
+    )
+WHERE
+    resource.kind = 'VIDEO'
+    AND EXISTS (
+        SELECT 1 FROM movie
+        WHERE movie.video_id = resource.entity_id
+    );

@@ -37,12 +37,19 @@ from mnemorium_client.api.asset import (
     put_upload_chunk,
 )
 from mnemorium_client.api.identity import post_login
-from mnemorium_client.api.library import post_gallery, post_gallery_item
+from mnemorium_client.api.library import (
+    post_album,
+    post_gallery,
+    post_gallery_item,
+    post_music_group,
+)
 from mnemorium_client.models import (
     GalleryItemType,
     LoginRequest,
+    PostAlbumRequest,
     PostGalleryItemRequest,
     PostGalleryRequest,
+    PostMusicGroupRequest,
     PostUploadRequest,
 )
 from mnemorium_client.types import File
@@ -347,6 +354,110 @@ def add_to_gallery(server: Sut, token: str, gallery: dict, media_id: int) -> dic
     )
     assert response.status_code == 201, f"item failed: {response.status_code} {response.content!r}"
     return payload(response)
+
+
+def create_series(server: Sut, token: str, *, name: str | None = None) -> dict:
+    """Create a show and return its representation."""
+    response = server.request(
+        "POST",
+        server.href("series"),
+        token=token,
+        json={"name": name or f"Series {next(_NONCE)}"},
+    )
+    assert response.status_code == 201, f"series creation failed: {response.status_code} {response.text}"
+    return response.json()
+
+
+def create_season(
+    server: Sut,
+    token: str,
+    series_id: int,
+    season_index: int = 1,
+    *,
+    name: str = "Season One",
+) -> dict:
+    """Create a season at a free index and return its representation."""
+    response = server.request(
+        "PUT",
+        f"{server.href('series')}/{series_id}/season/{season_index}",
+        token=token,
+        json={"name": name},
+    )
+    assert response.status_code == 201, f"season creation failed: {response.status_code} {response.text}"
+    return response.json()
+
+
+def create_episode(
+    server: Sut,
+    token: str,
+    series_id: int,
+    video_id: int,
+    season_index: int = 1,
+    episode_index: int = 1,
+    *,
+    name: str = "Pilot",
+) -> dict:
+    """Create an episode at a free index and return its representation."""
+    response = server.request(
+        "PUT",
+        f"{server.href('series')}/{series_id}/season/{season_index}/episode/{episode_index}",
+        token=token,
+        json={"name": name, "video_id": video_id},
+    )
+    assert response.status_code == 201, f"episode creation failed: {response.status_code} {response.text}"
+    return response.json()
+
+
+def create_series_tree(server: Sut, token: str) -> tuple[dict, dict, dict]:
+    """Create a show, its first season and an episode backed by a fresh video."""
+    series = create_series(server, token)
+    season = create_season(server, token, series["id"])
+    file = video_file(server, token)
+    video = server.follow(file, "video", token=token)
+    assert video.status_code == 200, f"video read failed: {video.status_code} {video.text}"
+    episode = create_episode(server, token, series["id"], video.json()["id"])
+    return series, season, episode
+
+
+def create_music_group(server: Sut, token: str, *, name: str | None = None) -> dict:
+    """Create a music group and return its representation."""
+    response = post_music_group.sync_detailed(
+        client=server.client(token),
+        body=PostMusicGroupRequest(name=name or f"Group {next(_NONCE)}"),
+    )
+    assert response.status_code == 201, f"group creation failed: {response.status_code} {response.content!r}"
+    return payload(response)
+
+
+def create_album(
+    server: Sut,
+    token: str,
+    *,
+    music_group_id: int | None = None,
+    name: str | None = None,
+    cover_image_id: int | None = None,
+) -> dict:
+    """Create an album in a fresh group unless one is named, and return its representation."""
+    group_id = create_music_group(server, token)["id"] if music_group_id is None else music_group_id
+    response = post_album.sync_detailed(
+        client=server.client(token),
+        body=PostAlbumRequest(
+            music_group_id=group_id,
+            name=name or f"Album {next(_NONCE)}",
+            cover_image_id=cover_image_id,
+        ),
+    )
+    assert response.status_code == 201, f"album creation failed: {response.status_code} {response.content!r}"
+    return payload(response)
+
+
+def create_covered_album(server: Sut, token: str) -> tuple[dict, int, dict]:
+    """Upload an image, attach it as an album's cover, and return the album, image and file."""
+    file = image_file(server, token, "cover.png")
+    image = server.follow(file, "image", token=token)
+    assert image.status_code == 200, f"image read failed: {image.status_code} {image.text}"
+    image_id = int(image.json()["id"])
+    return create_album(server, token, cover_image_id=image_id), image_id, file
 
 
 def file_at(server: Sut, token: str, path: str) -> dict | None:

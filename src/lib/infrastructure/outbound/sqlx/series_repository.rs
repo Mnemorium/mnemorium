@@ -183,6 +183,29 @@ impl SeriesRepository for SqlxSeriesRepository<'_> {
         Ok(result.rows_affected() > 0)
     }
 
+    async fn episode_id(
+        &mut self,
+        series_id: NumericID,
+        season_index: u32,
+        episode_index: u32,
+    ) -> Result<Option<NumericID>, RepositoryError> {
+        let found = sqlx::query_scalar::<_, NumericID>(
+            "SELECT episode.episode_id
+             FROM episode
+             INNER JOIN season ON season.season_id = episode.season_id
+             WHERE
+                 season.series_id = ?1
+                 AND season.season_index = ?2
+                 AND episode.episode_index = ?3",
+        )
+        .bind(series_id)
+        .bind(i64::from(season_index))
+        .bind(i64::from(episode_index))
+        .fetch_optional(&mut **self.transaction)
+        .await?;
+        Ok(found)
+    }
+
     async fn save(&mut self, series: Series) -> Result<Series, RepositoryError> {
         sqlx::query(
             "INSERT INTO series (
@@ -1890,6 +1913,28 @@ mod tests {
             .fetch_one(&pool)
             .await?;
         assert_eq!(episodes, 0, "deleting a season must cascade its episodes");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn episode_id_is_the_season_scoped_identity() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user_v2(&mut transaction).await?;
+        seed_video_file(&mut transaction, 10).await?;
+        seed_video(&mut transaction, 20, 10, 1920).await?;
+        seed_series_v2(&mut transaction, 1, "Twin Peaks").await?;
+        seed_season(&mut transaction, 40, 1, 1, None).await?;
+        seed_episode_v2(&mut transaction, 60, 40, 1, "Pilot", 20).await?;
+
+        // Act
+        let mut repository = SqlxSeriesRepository::new(&mut transaction);
+        let found = repository.episode_id(1, 1, 1).await?;
+        let missing = repository.episode_id(1, 1, 2).await?;
+
+        // Assert
+        assert_eq!(found, Some(60));
+        assert_eq!(missing, None);
         Ok(())
     }
 }

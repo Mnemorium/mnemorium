@@ -1,7 +1,8 @@
 //! The `PutAlbumMedium` use case.
 
 use crate::application::authorization::authorize;
-use crate::domain::model::{ChildKind, ResourceKind, ResourceRef};
+use crate::application::{HolderError, ensure_resource};
+use crate::domain::model::{ChildKind, ResourceKind, ResourceRef, Visibility};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -144,6 +145,36 @@ where
                     })?
                     .ok_or(PutAlbumMediumError::NoSuchAlbum)?;
 
+                let medium_id = unit_of_work
+                    .music_albums()
+                    .medium_id(album.id(), command.medium_index())
+                    .await
+                    .map_err(|error| PutAlbumMediumError::Unknown(error.into()))?
+                    .ok_or(PutAlbumMediumError::NoSuchAlbum)?;
+
+                ensure_resource(
+                    &mut unit_of_work,
+                    ResourceRef::new(ResourceKind::MusicAlbum, album.id()),
+                    ResourceRef::new(ResourceKind::Catalogue, 0),
+                    Visibility::Public,
+                )
+                .await
+                .map_err(|error| match error {
+                    HolderError::Conflict => PutAlbumMediumError::Conflict,
+                    HolderError::Unknown(source) => PutAlbumMediumError::Unknown(source),
+                })?;
+                ensure_resource(
+                    &mut unit_of_work,
+                    ResourceRef::new(ResourceKind::MusicMedium, medium_id),
+                    ResourceRef::new(ResourceKind::MusicAlbum, album.id()),
+                    Visibility::Public,
+                )
+                .await
+                .map_err(|error| match error {
+                    HolderError::Conflict => PutAlbumMediumError::Conflict,
+                    HolderError::Unknown(source) => PutAlbumMediumError::Unknown(source),
+                })?;
+
                 let stored = unit_of_work
                     .music_albums()
                     .search(&MusicAlbumFilter {
@@ -233,6 +264,11 @@ mod tests {
             .times(1)
             .withf(|album_id, medium| *album_id == 7 && medium.index() == MediumIndex::Cd(1))
             .returning(|_, medium| Box::pin(async move { Ok(Some(medium)) }));
+        albums
+            .expect_medium_id()
+            .times(1)
+            .withf(|album_id, medium_index| *album_id == 7 && *medium_index == 1)
+            .return_once(|_, _| Box::pin(async { Ok(Some(11)) }));
         let stored = album_with_cd(7)?;
         albums.expect_search().times(1).return_once(move |_| {
             let found = stored.clone();
@@ -294,6 +330,11 @@ mod tests {
             .expect_save_medium()
             .times(1)
             .returning(|_, medium| Box::pin(async move { Ok(Some(medium)) }));
+        albums
+            .expect_medium_id()
+            .times(1)
+            .withf(|album_id, medium_index| *album_id == 7 && *medium_index == 1)
+            .return_once(|_, _| Box::pin(async { Ok(Some(11)) }));
         let stored = sample_album(
             7,
             vec![MusicMedium::new(MediumIndex::Digital(1), Vec::new())],

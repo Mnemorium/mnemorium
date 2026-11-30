@@ -770,3 +770,28 @@ def test_a_skipped_provider_reports_its_classification(sut: Sut) -> None:
     assert reference not in emitted[0].values()
     lines = [line for line in server.logs().splitlines() if 'event="metadata_provider_unconfigured"' in line]
     assert lines and reference not in lines[0]
+
+
+@security
+@scenario("SCN-LOGGING-010-C")
+@pytest.mark.own_instance(reason="log_sink")
+def test_a_denial_names_the_action_and_the_resource(sut: Sut) -> None:
+    """An authorization denial records the action's wire name and the addressed resource."""
+    server = start_instance(sut)
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    _alice_id, alice = provision(server, root_token, f"deny{next(_ACCOUNTS)}")
+    bob_id, bob = provision(server, root_token, f"deny{next(_ACCOUNTS)}")
+    gallery = create_gallery(server, alice, f"denied{next(_ACCOUNTS)}")
+    before = len(server.events("authz_failed"))
+
+    response = get_gallery.sync_detailed(gallery["id"], client=server.client(bob))
+    server.wait_until(
+        lambda: len(server.events("authz_failed")) > before,
+        "the sink recorded an authz_failed event",
+    )
+    record = server.events("authz_failed")[-1]
+
+    assert response.status_code == 404, f"the gallery must be concealed: {response.status_code}"
+    assert record["actor"] == str(bob_id)
+    assert record["action"] == "view"
+    assert record["target"] == f"GALLERY:{gallery['id']}"

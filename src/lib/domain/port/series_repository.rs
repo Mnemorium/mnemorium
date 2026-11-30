@@ -33,6 +33,13 @@ pub(crate) trait SeriesRepository: Send + Sync {
         filter: &EpisodeFilter,
     ) -> impl Future<Output = Result<bool, RepositoryError>> + Send;
 
+    fn episode_id(
+        &mut self,
+        series_id: NumericID,
+        season_index: u32,
+        episode_index: u32,
+    ) -> impl Future<Output = Result<Option<NumericID>, RepositoryError>> + Send;
+
     fn save(
         &mut self,
         series: Series,
@@ -81,6 +88,15 @@ impl<T: SeriesRepository + ?Sized> SeriesRepository for &mut T {
         filter: &EpisodeFilter,
     ) -> impl Future<Output = Result<bool, RepositoryError>> + Send {
         (**self).delete_episode(filter)
+    }
+
+    fn episode_id(
+        &mut self,
+        series_id: NumericID,
+        season_index: u32,
+        episode_index: u32,
+    ) -> impl Future<Output = Result<Option<NumericID>, RepositoryError>> + Send {
+        (**self).episode_id(series_id, season_index, episode_index)
     }
 
     fn save(

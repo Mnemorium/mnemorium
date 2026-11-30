@@ -663,13 +663,19 @@ where
 mod tests {
     use std::error::Error;
     use std::io;
+    use std::sync::atomic::Ordering;
+
+    use chrono::NaiveDateTime;
 
     use super::*;
     use crate::application::port::{
         GetPermissionSummaryCommand, GetResourcePermissionCommand, PermissionDecisionQuery,
         PutResourcePermissionCommand, RevokeShareCommand, ShareResourceCommand,
     };
-    use crate::domain::model::{GrantEffect, Resource, ResourceAccess, Role, Visibility};
+    use crate::domain::model::{
+        GrantEffect, MusicPlaylist, MusicRecording, Resource, ResourceAccess, Role, TrackIndex,
+        Visibility,
+    };
     use crate::domain::port::{
         MockGrantRepository, MockMusicPlaylistRepository, MockResourceRepository,
         MockUserRepository, RepositoryError,
@@ -1208,6 +1214,115 @@ mod tests {
         // Assert
         assert_eq!(permission.visibility, Visibility::Public);
         assert_eq!(permission.grants.len(), 1);
+        Ok(())
+    }
+
+    // proves: SCN-MUSIC-033-F — Recovery
+    #[tokio::test]
+    async fn a_failed_prune_rolls_back_the_visibility_change() -> Result<(), Box<dyn Error>> {
+        // Arrange: the visibility change is allowed and the prune's playlist write fails.
+        let mut resources = MockResourceRepository::new();
+        resources.expect_search().returning(|filter, _| {
+            let readable = filter.kind != Some(ResourceKind::MusicRecording);
+            let resource = Resource::from_stored(
+                7,
+                filter.kind.unwrap_or(ResourceKind::Gallery),
+                filter.entity_id.unwrap_or_default(),
+                Some(1),
+                None,
+                Visibility::Public,
+            );
+            let grants = if readable {
+                Vec::new()
+            } else {
+                vec![Grant::from_stored(
+                    1,
+                    Principal::User(1),
+                    7,
+                    ResourceRole::Viewer,
+                    ChildKind::All,
+                    GrantEffect::Deny,
+                )]
+            };
+            Box::pin(async move {
+                Ok(vec![ResourceAccess::new(
+                    resource,
+                    Vec::new(),
+                    grants,
+                    Vec::new(),
+                )])
+            })
+        });
+        resources.expect_save().times(1).returning(|resource, _| {
+            let saved = resource.clone();
+            Box::pin(async move { Ok(saved) })
+        });
+        let recording = MusicRecording::try_new(
+            9,
+            Some("Song".to_owned()),
+            None,
+            1,
+            1,
+            None,
+            TrackIndex::PlaylistIndex(0),
+        )?;
+        let playlist = MusicPlaylist::new(
+            11,
+            "Mix".to_owned(),
+            NaiveDateTime::default(),
+            NaiveDateTime::default(),
+            1,
+            false,
+            None,
+            vec![recording],
+        );
+        let mut playlists = MockMusicPlaylistRepository::new();
+        playlists.expect_search().returning(move |_| {
+            let found = playlist.clone();
+            Box::pin(async move { Ok(vec![found]) })
+        });
+        playlists
+            .expect_save()
+            .times(1)
+            .returning(|_| Box::pin(async { Err(RepositoryError::OperationFailed) }));
+        let unit_of_work = TestUnitOfWork {
+            music_playlists: playlists,
+            resources,
+            users: (move |entries: Vec<(NumericID, Role)>| -> MockUserRepository {
+                let mut users = MockUserRepository::new();
+                users.expect_search().returning(move |filter| {
+                    let found = filter.id.and_then(|id| {
+                        entries
+                            .iter()
+                            .find(|entry| entry.0 == id)
+                            .and_then(|entry| {
+                                User::try_new(entry.0, "user".to_owned(), None, entry.0, entry.1)
+                                    .ok()
+                            })
+                    });
+                    Box::pin(async move { Ok(found.into_iter().collect()) })
+                });
+                users
+            })(vec![(1, Role::Standard)]),
+            ..TestUnitOfWork::default()
+        };
+        let committed = Arc::clone(&unit_of_work.committed);
+        let rolled_back = Arc::clone(&unit_of_work.rolled_back);
+        let use_case = Replace::new(Arc::new(TestFactory::new(unit_of_work)));
+        let command = PutResourcePermissionCommand {
+            address: ResourceRef::new(ResourceKind::Gallery, 10),
+            caller_id: 1,
+            grants: Vec::new(),
+            visibility: Visibility::Private,
+        };
+
+        // Act
+        let result = use_case.execute(command).await;
+
+        // Assert: the prune failure rolls back the visibility change.
+        assert!(matches!(result, Err(PermissionError::Unknown(_))));
+        assert!(!committed.load(Ordering::SeqCst));
+        assert!(rolled_back.load(Ordering::SeqCst));
         Ok(())
     }
 

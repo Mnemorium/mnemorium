@@ -7,6 +7,8 @@
 //! emitting the `authz_failed` event and mapping the denial belong to the
 //! application layer.
 
+use std::iter;
+
 use crate::domain::NumericID;
 use crate::domain::model::{
     Action, ChildKind, Grant, GrantEffect, Resource, ResourceAccess, ResourceKind, ResourceRef,
@@ -118,6 +120,19 @@ impl Authorization {
         Self::evaluate(caller, access, action, child_kind, true)
     }
 
+    #[must_use]
+    fn crosses_private(access: &ResourceAccess, grant: &Grant) -> bool {
+        for resource in iter::once(access.resource()).chain(access.ancestors()) {
+            if resource.resource_id() == grant.resource_id() {
+                return false;
+            }
+            if resource.visibility() == Visibility::Private {
+                return true;
+            }
+        }
+        false
+    }
+
     fn decision(
         access: &ResourceAccess,
         allowed: bool,
@@ -188,6 +203,7 @@ impl Authorization {
             .filter(|grant| Self::on_chain(access, grant))
             .filter(|grant| grant.applies_to(caller.id(), caller.role()))
             .filter(|grant| grant.matches(action, child_kind))
+            .filter(|grant| !grant.is_role() || !Self::crosses_private(access, grant))
             .collect();
         let matched: Vec<NumericID> = matching.iter().map(|grant| grant.id()).collect();
 
@@ -209,7 +225,9 @@ impl Authorization {
             return Self::decision(access, true, Reason::Grant, matched, None);
         }
 
-        if Self::visibility_allows(resource.visibility(), action) {
+        if !Self::has_private_ancestor(access)
+            && Self::visibility_allows(resource.visibility(), action)
+        {
             return Self::decision(access, true, Reason::Visibility, matched, None);
         }
 
@@ -267,6 +285,14 @@ impl Authorization {
             explanation.matched.clone(),
             explanation.denied_by,
         )
+    }
+
+    #[must_use]
+    fn has_private_ancestor(access: &ResourceAccess) -> bool {
+        access
+            .ancestors()
+            .iter()
+            .any(|ancestor| ancestor.visibility() == Visibility::Private)
     }
 
     #[must_use]
@@ -392,6 +418,85 @@ mod tests {
 
         // Act
         let decision = Authorization::authorize(&caller, &access, Action::EditMetadata, None);
+
+        // Assert
+        assert!(decision.is_allowed());
+        Ok(())
+    }
+
+    // proves: SCN-AUTHORIZATION-035-C — Security
+    #[test]
+    fn a_role_grant_stops_at_a_private_resource() -> Result<(), Box<dyn Error>> {
+        // Arrange: a public recording under a private album, with the role grant on the catalogue.
+        let caller = user(3, Role::Standard)?;
+        let recording = resource(11, ResourceKind::MusicRecording, None, Visibility::Public);
+        let album = held_resource(10, ResourceKind::MusicAlbum, None, 1, Visibility::Private);
+        let catalogue = resource(1, ResourceKind::Catalogue, None, Visibility::Public);
+        let access = ResourceAccess::new(
+            recording,
+            vec![album, catalogue],
+            vec![grant(
+                Principal::Role(Role::Standard),
+                1,
+                ResourceRole::Viewer,
+                GrantEffect::Allow,
+            )],
+            Vec::new(),
+        );
+
+        // Act
+        let decision = Authorization::authorize(&caller, &access, Action::ViewMetadata, None);
+
+        // Assert
+        assert!(!decision.is_allowed());
+        Ok(())
+    }
+
+    #[test]
+    fn a_user_grant_crosses_a_private_resource() -> Result<(), Box<dyn Error>> {
+        // Arrange: the same tree, shared by a user grant on the private album.
+        let caller = user(3, Role::Standard)?;
+        let recording = resource(11, ResourceKind::MusicRecording, None, Visibility::Public);
+        let album = held_resource(10, ResourceKind::MusicAlbum, None, 1, Visibility::Private);
+        let catalogue = resource(1, ResourceKind::Catalogue, None, Visibility::Public);
+        let access = ResourceAccess::new(
+            recording,
+            vec![album, catalogue],
+            vec![grant(
+                Principal::User(3),
+                10,
+                ResourceRole::Viewer,
+                GrantEffect::Allow,
+            )],
+            Vec::new(),
+        );
+
+        // Act
+        let decision = Authorization::authorize(&caller, &access, Action::ViewMetadata, None);
+
+        // Assert
+        assert!(decision.is_allowed());
+        Ok(())
+    }
+
+    #[test]
+    fn a_role_grant_on_the_private_resource_itself_applies() -> Result<(), Box<dyn Error>> {
+        // Arrange: the grant names the private resource, so it is its own boundary.
+        let caller = user(3, Role::Standard)?;
+        let album = resource(10, ResourceKind::MusicAlbum, None, Visibility::Private);
+        let access = access(
+            album,
+            vec![grant(
+                Principal::Role(Role::Standard),
+                10,
+                ResourceRole::Viewer,
+                GrantEffect::Allow,
+            )],
+            Vec::new(),
+        );
+
+        // Act
+        let decision = Authorization::authorize(&caller, &access, Action::ViewMetadata, None);
 
         // Assert
         assert!(decision.is_allowed());

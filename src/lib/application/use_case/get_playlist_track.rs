@@ -122,9 +122,14 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::model::{MusicPlaylist, MusicRecording, Role, TrackIndex, User};
+    use crate::domain::model::{
+        MusicPlaylist, MusicRecording, Resource, ResourceAccess, ResourceKind, Role, TrackIndex,
+        User, Visibility,
+    };
 
-    use crate::domain::port::{MockMusicPlaylistRepository, MockUserRepository, RepositoryError};
+    use crate::domain::port::{
+        MockMusicPlaylistRepository, MockResourceRepository, MockUserRepository, RepositoryError,
+    };
 
     use crate::test_helpers::*;
     use chrono::NaiveDateTime;
@@ -213,6 +218,79 @@ mod tests {
         assert_eq!(response.track().index().playlist_index(), Some(2));
         assert_eq!(response.track().id(), 31);
         assert!(harness.committed.load(Ordering::SeqCst));
+        Ok(())
+    }
+
+    // proves: SCN-MUSIC-022-C — Negative
+    #[tokio::test]
+    async fn get_playlist_track_unreadable_index_returns_no_such_track()
+    -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut users = MockUserRepository::new();
+        (move |users: &mut MockUserRepository,
+               caller_id: i64,
+               role: Role|
+              -> Result<(), Box<dyn Error>> {
+            let caller = User::try_new(caller_id, "caller".to_owned(), None, caller_id, role)?;
+            users
+                .expect_search()
+                .times(1)
+                .withf(move |filter| filter.id == Some(caller_id))
+                .return_once(move |_| Box::pin(async move { Ok(vec![caller]) }));
+            Ok(())
+        })(&mut users, 4, Role::Standard)?;
+        let mut playlists = MockMusicPlaylistRepository::new();
+        (move |playlists: &mut MockMusicPlaylistRepository, playlist: MusicPlaylist| {
+            let playlist_id = playlist.id();
+            playlists
+                .expect_search()
+                .times(1)
+                .withf(move |filter| filter.id == Some(playlist_id))
+                .return_once(move |_| Box::pin(async move { Ok(vec![playlist]) }));
+        })(
+            &mut playlists,
+            playlist(3, 4, false, vec![track(30, 0)?, track(31, 1)?]),
+        );
+        let mut resources = MockResourceRepository::new();
+        resources.expect_search().returning(|filter, caller| {
+            let kind = filter.kind.unwrap_or(ResourceKind::MusicPlaylist);
+            let id = filter.entity_id.unwrap_or_default();
+            let (owner, visibility) = match (kind, id) {
+                (ResourceKind::MusicPlaylist, 3) => (Some(caller.id()), Visibility::Private),
+                (ResourceKind::MusicRecording, 30) => (None, Visibility::Public),
+                _ => (None, Visibility::Private),
+            };
+            let resource = Resource::from_stored(id, kind, id, owner, None, visibility);
+            Box::pin(async move {
+                Ok(vec![ResourceAccess::new(
+                    resource,
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                )])
+            })
+        });
+        let harness = (move |users: MockUserRepository,
+                             playlists: MockMusicPlaylistRepository,
+                             resources: MockResourceRepository|
+              -> GalleryFactoryHarness {
+            let unit_of_work = TestUnitOfWork {
+                music_playlists: playlists,
+                resources,
+                users,
+                ..TestUnitOfWork::default()
+            };
+            GalleryFactoryHarness::new(unit_of_work)
+        })(users, playlists, resources);
+        let use_case: UseCase = GetPlaylistTrack::new(Arc::clone(&harness.factory));
+
+        // Act
+        let result = use_case
+            .execute(GetPlaylistTrackCommand::new(4, 3, 1))
+            .await;
+
+        // Assert
+        assert!(matches!(result, Err(GetPlaylistTrackError::NoSuchTrack)));
         Ok(())
     }
 

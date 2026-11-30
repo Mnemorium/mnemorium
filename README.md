@@ -186,8 +186,10 @@ TODO: link to a document that explains the configuration.
 
 ### First-Time Admin
 
-On the first run the system creates a Root Admin account and logs a generated default password to standard output. The
-default password is revealed only by the start that creates the account; change it after the first login. See
+On the first run the system creates the Root Admin account with a credential that authenticates nothing, then prints a
+one-time setup token and its QR code to standard output. Exchange that token for a personal password and, optionally, an
+email address at `POST /api/v1/setup`. Every start while setup is still pending issues a fresh token and invalidates the
+previous one; once setup completes, a start reveals nothing. See
 [UC-003 – Initialize Root Admin](docs/development/UseCases.md#uc-003---initialize-root-admin) for the full flow.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

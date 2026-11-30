@@ -31,6 +31,9 @@ from checks import (
     valid_hal_links,
     valid_success_responses,
 )
+from checks import (
+    resource_address_check as resource_address_problems,
+)
 
 _HTTP_TOKEN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _JSON_MEDIA_TYPE = "application/json"
@@ -45,6 +48,13 @@ _PROBED_OPERATIONS: set[str] = set()
 _PROBED_QUERIES: set[str] = set()
 _PROBED_PROTECTION: set[str] = set()
 _PROBED_HYPERMEDIA: set[str] = set()
+# Addresses whose swapped-kind contract has been probed.
+_PROBED_STORED_KINDS: set[tuple[str, str, str]] = set()
+
+# Singleton kinds whose only stored entity is `0`, so a swapped kind with a
+# content identifier resolves to no row. The probe trades the requested kind for
+# the first one that differs.
+_SINGLETON_KINDS = ("INSTANCE", "LIBRARY", "CATALOGUE")
 
 
 @schemathesis.hook
@@ -86,6 +96,57 @@ def valid_hal_links_check(ctx, response, case) -> None:
     )
     if problems:
         raise AssertionError("\n".join(problems))
+
+
+@schemathesis.check
+def resource_address_check(ctx, response, case) -> None:
+    """A permission read echoes the addressed kind and identifier (`SCN-AUTHORIZATION-001-A`)."""
+    content_type = _content_type(response)
+    problems = resource_address_problems(
+        status_code=response.status_code,
+        request_url=str(response.request.url),
+        body=_hal_body(response, content_type),
+    )
+    if problems:
+        raise AssertionError("\n".join(problems))
+
+
+@schemathesis.check
+def stored_kind_check(ctx, response, case) -> None:
+    """A resource is addressed by its stored kind, never by a client claim (`SCN-AUTHORIZATION-001-B`).
+
+    From an accepted `GET /permission/resource/{kind}/{id}`, the probe derives the
+    same address under another declared kind that stores no row at that
+    identifier. The system must answer `404`, never a body for another row. The
+    canonical pin in `schemathesis.toml` supplies an identifier the fixture seeds
+    for one content kind; a singleton kind (entity `0`) never collides with it.
+    """
+    if str(case.method).upper() != "GET" or response.status_code != 200:
+        return
+    operation = case.operation
+    if not operation.path.endswith("/permission/resource/{kind}/{id}"):
+        return
+    parameters = dict(case.path_parameters or {})
+    kind = parameters.get("kind")
+    identifier = parameters.get("id")
+    if not kind or not identifier or str(identifier) == "0":
+        return
+    swapped = next((candidate for candidate in _SINGLETON_KINDS if candidate != str(kind)), None)
+    if swapped is None:
+        return
+    key = (operation.label, str(kind), str(identifier))
+    if key in _PROBED_STORED_KINDS:
+        return
+    _PROBED_STORED_KINDS.add(key)
+    probe = case.derive(keep_auth=True)
+    probe.path_parameters = {**parameters, "kind": swapped}
+    result = probe.call()
+    if result.status_code != 404:
+        content = getattr(result, "content", b"")[:200]
+        raise AssertionError(
+            f"{operation.label}: addressing {swapped} with identifier {identifier} answered "
+            f"{result.status_code}, expected 404: {content!r}"
+        )
 
 
 @schemathesis.check

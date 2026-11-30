@@ -617,6 +617,39 @@ mod tests {
         Ok(())
     }
 
+    // proves: SCN-DOWNLOAD-004-C — Boundary
+    #[tokio::test]
+    async fn open_range_streams_a_large_file_in_bounded_pieces() -> Result<(), Box<dyn Error>> {
+        // Arrange: a file larger than the reader's buffer.
+        let tmp = tempdir()?;
+        let storage = FileSystemStorage::new();
+        let path = tmp.path().join("downloads").join("large.bin");
+        let downloads = tmp.path().join("downloads");
+        storage.create_directory(&downloads).await?;
+        let content = (0..10_000u32)
+            .map(|value| (value % 251) as u8)
+            .collect::<Vec<_>>();
+        fs::write(&path, &content).await?;
+
+        // Act: read the opened range through a small buffer.
+        let opened = storage
+            .open_range(&path, 0, None)
+            .await?
+            .ok_or("the file should exist")?;
+        let mut reader = opened.reader;
+        let mut first_buffer = [0u8; 256];
+        let mut second_buffer = [0u8; 256];
+        let first = reader.read(&mut first_buffer).await?;
+        let second = reader.read(&mut second_buffer).await?;
+
+        // Assert: each read stops at the buffer, so the whole file is not held at once.
+        assert_eq!(opened.size_bytes, content.len() as u64);
+        assert!(first > 0 && first <= first_buffer.len());
+        assert!(second > 0 && second <= second_buffer.len());
+        assert!(first + second < content.len());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn open_range_reads_a_zero_length_span() -> Result<(), Box<dyn Error>> {
         // Arrange

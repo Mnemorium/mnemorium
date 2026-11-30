@@ -1,7 +1,9 @@
 //! The `CreateMovie` use case.
 
 use crate::application::authorization::authorize;
-use crate::application::{CoverAttachError, attach_cover, cover_is_viewable};
+use crate::application::{
+    CoverAttachError, HolderError, adopt_asset, attach_cover, cover_is_viewable,
+};
 use crate::domain::model::ChildKind;
 use std::future::Future;
 use std::pin::Pin;
@@ -180,6 +182,9 @@ where
                     return Err(CreateMovieError::Conflict);
                 }
 
+                let video_id = video.id();
+                let video_file_id = video.file_id();
+
                 let movie = Movie::try_new(
                     0,
                     name,
@@ -205,7 +210,7 @@ where
                     }
                 })?;
 
-                unit_of_work
+                let movie_resource = unit_of_work
                     .resources()
                     .create(NewResource {
                         kind: ResourceKind::Movie,
@@ -216,6 +221,19 @@ where
                     })
                     .await
                     .map_err(|error| CreateMovieError::Unknown(error.into()))?;
+
+                adopt_asset(
+                    &mut unit_of_work,
+                    ResourceRef::new(ResourceKind::Video, video_id),
+                    video_file_id,
+                    movie_resource.resource_id(),
+                    Some(0),
+                )
+                .await
+                .map_err(|error| match error {
+                    HolderError::Conflict => CreateMovieError::Conflict,
+                    HolderError::Unknown(source) => CreateMovieError::Unknown(source),
+                })?;
 
                 attach_cover(
                     &mut unit_of_work,
@@ -436,6 +454,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -569,6 +601,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -694,6 +740,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -811,6 +871,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -938,6 +1012,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -1065,6 +1153,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -1213,6 +1315,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -1350,6 +1466,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -1470,6 +1600,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources
@@ -1591,6 +1735,20 @@ mod tests {
                         );
                         Box::pin(async move { Ok(resource) })
                     });
+                    resources.expect_find().returning(|address| {
+                        let resource = crate::domain::model::Resource::from_stored(
+                            1,
+                            address.kind(),
+                            address.id(),
+                            Some(1),
+                            None,
+                            crate::domain::model::Visibility::Private,
+                        );
+                        Box::pin(async move { Ok(Some(resource)) })
+                    });
+                    resources
+                        .expect_reassign_owner()
+                        .returning(|_, _, _| Box::pin(async { Ok(true) }));
                     resources
                 })();
                 resources

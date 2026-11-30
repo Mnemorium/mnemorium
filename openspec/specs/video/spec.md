@@ -32,7 +32,8 @@ A stored file SHALL back at most one video.
 
 A video SHALL report a codec, a colour identifier from the stored vocabulary, a non-negative duration in milliseconds, a
 positive frame count, a positive width and height in pixels, and a scan type of `PROGRESSIVE`, `INTERLACED`, `MBAFF` or
-`PAFF`. A video SHALL NOT carry a name. A measurement the content does not report SHALL NOT be fabricated.
+`PAFF`. A duration, frame count, width and height SHALL be finite. A video SHALL NOT carry a name. A measurement the
+content does not report SHALL NOT be fabricated.
 
 #### Scenario: SCN-VIDEO-002-A — The measurements are reported
 
@@ -48,6 +49,11 @@ positive frame count, a positive width and height in pixels, and a scan type of 
 
 - **WHEN** the system returns a video
 - **THEN** the representation carries no name field
+
+#### Scenario: SCN-VIDEO-002-D — An unrepresentable measurement is refused
+
+- **WHEN** the content reports a duration, frame count, width or height that is negative, non-positive or not finite
+- **THEN** no video carrying that measurement is stored or reported
 
 ### Requirement: REQ-VIDEO-003 — A video is readable
 

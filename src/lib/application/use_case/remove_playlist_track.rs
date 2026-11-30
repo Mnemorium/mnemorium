@@ -93,6 +93,30 @@ where
                     return Err(RemovePlaylistTrackError::NoSuchTrack);
                 }
 
+                let mut surviving = playlist
+                    .tracks()
+                    .iter()
+                    .filter_map(|track| {
+                        track
+                            .index()
+                            .playlist_index()
+                            .map(|index| (index, track.id()))
+                    })
+                    .collect::<Vec<_>>();
+                surviving.sort_unstable_by_key(|(index, _)| *index);
+                let compacted = surviving
+                    .iter()
+                    .enumerate()
+                    .map(|(new_index, (_, recording_id))| {
+                        let index = u32::try_from(new_index)
+                            .map_err(|error| RemovePlaylistTrackError::Unknown(error.into()))?;
+                        Ok((index, *recording_id))
+                    })
+                    .collect::<Result<Vec<_>, RemovePlaylistTrackError>>()?;
+                playlist
+                    .apply_order(&compacted)
+                    .map_err(|error| RemovePlaylistTrackError::Unknown(error.into()))?;
+
                 playlist.touch(Utc::now().naive_utc());
                 unit_of_work
                     .music_playlists()

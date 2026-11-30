@@ -5,10 +5,23 @@ import json
 import time
 from itertools import count
 
-from conftest import auth_path, image_file, provision
-from harness import API_PREFIX, Sut
+import pytest
+from conftest import (
+    auth_path,
+    create_album,
+    image_file,
+    login,
+    provision,
+    start_instance,
+)
+from harness import API_PREFIX, ROOT_ADMIN_USERNAME, SEED_PROFILE_ENV, Sut
 from labels import TestType, alternate_flow, business_rule, negative, positive, scenario, security
-from mnemorium_client.api.identity import get_permission_summary, put_resource_permission
+from mnemorium_client.api.identity import (
+    delete_permission_share,
+    get_permission_summary,
+    post_permission_share,
+    put_resource_permission,
+)
 from mnemorium_client.api.library import (
     delete_playlist,
     delete_playlist_track,
@@ -34,22 +47,32 @@ from mnemorium_client.api.library import (
     put_album_track,
     put_playlist_track,
 )
+from mnemorium_client.api.user import update_user
 from mnemorium_client.models import (
     AddPlaylistTrackRequest,
     GetPermissionSummaryAction,
     GetPermissionSummaryResourceKind,
+    GrantEffectWire,
+    GrantPayload,
+    GrantRoleWire,
     MediumTypeRequest,
     PatchAlbumRequest,
     PatchAlbumTrackRequest,
     PatchMusicGroupRequest,
     PatchPlaylistRequest,
+    PatchUserRequest,
     PostAlbumRequest,
     PostMusicGroupRequest,
     PostPlaylistRequest,
+    PrincipalKindWire,
+    PrincipalPayload,
     PutAlbumMediumRequest,
     PutAlbumTrackRequest,
     PutPermissionRequest,
     ReorderPlaylistTracksRequest,
+    Role,
+    ShareRequest,
+    ShareRoleWire,
     VisibilityWire,
 )
 
@@ -143,6 +166,45 @@ UNKNOWN_ID = 999_999_999
 DIGITAL = "DIGITAL"
 
 _ACCOUNTS = count()
+
+
+def _playlist(server: Sut, token: str, name: str) -> dict:
+    """Create one playlist and return its representation."""
+    response = post_playlist.sync_detailed(
+        client=server.client(token),
+        body=PostPlaylistRequest(name=name),
+    )
+    assert response.status_code == 201, f"playlist failed: {response.status_code} {response.content!r}"
+    return json.loads(response.content)
+
+
+def _playlist_with(server: Sut, token: str, recording_ids: tuple[int, ...], name: str) -> dict:
+    """Create a playlist and append each recording at the next index."""
+    playlist = _playlist(server, token, name)
+    for recording_id in recording_ids:
+        appended = patch_playlist.sync_detailed(
+            playlist["id"],
+            client=server.client(token),
+            body=PatchPlaylistRequest(add_track=AddPlaylistTrackRequest(recording_id=recording_id)),
+        )
+        assert appended.status_code == 200, f"append failed: {appended.status_code} {appended.content!r}"
+    return playlist
+
+
+def _playlist_state(server: Sut, token: str, playlist_id: int) -> dict:
+    """Read one playlist, asserting the read succeeds."""
+    response = get_playlist.sync_detailed(playlist_id, client=server.client(token))
+    assert response.status_code == 200, f"playlist read failed: {response.status_code} {response.content!r}"
+    return json.loads(response.content)
+
+
+def _viewer_grant(user_id: int, effect: GrantEffectWire = GrantEffectWire.ALLOW) -> GrantPayload:
+    """One viewer grant for a user."""
+    return GrantPayload(
+        principal=PrincipalPayload(kind=PrincipalKindWire.USER, id=user_id),
+        role=GrantRoleWire.VIEWER,
+        effect=effect,
+    )
 
 
 @business_rule
@@ -252,12 +314,7 @@ def test_an_unknown_or_malformed_album_is_refused(server: Sut, root_token: str) 
 @scenario("SCN-MUSIC-008-A")
 def test_a_new_album_is_created(server: Sut, root_token: str) -> None:
     """An album is created from a name and group and holds no medium yet."""
-    response = post_album.sync_detailed(
-        client=server.client(root_token),
-        body=PostAlbumRequest(music_group_id=NEW_ALBUM_GROUP, name="Brand New Album"),
-    )
-    assert response.status_code == 201, f"creation failed: {response.status_code} {response.content!r}"
-    album = json.loads(response.content)
+    album = create_album(server, root_token, music_group_id=NEW_ALBUM_GROUP, name="Brand New Album")
 
     assert album["name"] == "Brand New Album"
     assert album["genres"] == ["UNKNOWN"]
@@ -2089,3 +2146,258 @@ def test_an_album_and_its_group_follow_the_catalogue(server: Sut, root_token: st
         "LIBRARY",
         "INSTANCE",
     ]
+
+
+@business_rule
+@scenario("SCN-MUSIC-023-C")
+def test_a_removed_track_compacts_the_stored_indices(server: Sut, root_token: str) -> None:
+    """Removing a middle occurrence re-indexes the survivors from zero."""
+    _alice_id, alice = provision(server, root_token, f"compact{next(_ACCOUNTS)}")
+    playlist = _playlist_with(
+        server,
+        alice,
+        (12302, 12303, 12324),
+        f"Compact {next(_ACCOUNTS)}",
+    )
+
+    removed = delete_playlist_track.sync_detailed(playlist["id"], 1, client=server.client(alice))
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert removed.status_code == 204, f"removal failed: {removed.status_code}"
+    assert [(track["id"], track["recording_id"]) for track in stored["tracks"]] == [
+        (0, 12302),
+        (1, 12324),
+    ]
+    assert stored["track_count"] == 2
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-A")
+def test_a_revoked_share_removes_the_track(sut: Sut) -> None:
+    """Revoking the only grant on a private recording prunes the occurrence."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+
+    private = put_resource_permission.sync_detailed(
+        "MUSIC_RECORDING",
+        12302,
+        client=server.client(root_token),
+        body=PutPermissionRequest(visibility=VisibilityWire.PRIVATE, grants=[]),
+    )
+    assert private.status_code == 200, f"privacy failed: {private.status_code} {private.content!r}"
+    shared = post_permission_share.sync_detailed(
+        "MUSIC_RECORDING",
+        12302,
+        client=server.client(root_token),
+        body=ShareRequest(
+            principal=PrincipalPayload(kind=PrincipalKindWire.USER, id=alice_id),
+            role=ShareRoleWire.VIEWER,
+        ),
+    )
+    assert shared.status_code == 200, f"share failed: {shared.status_code} {shared.content!r}"
+    grant_id = json.loads(shared.content)["grant_id"]
+    playlist = _playlist_with(server, alice, (12302,), f"Revoked {next(_ACCOUNTS)}")
+    before = _playlist_state(server, alice, playlist["id"])["last_modified_at"]
+
+    time.sleep(1.05)
+    revoked = delete_permission_share.sync_detailed(
+        "MUSIC_RECORDING",
+        12302,
+        grant_id,
+        client=server.client(root_token),
+    )
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert revoked.status_code == 204, f"revocation failed: {revoked.status_code}"
+    assert stored["tracks"] == []
+    assert stored["last_modified_at"] > before
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-B")
+def test_a_deny_removes_the_track(sut: Sut) -> None:
+    """A deny on the recording prunes the occurrence in the same transaction."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+    playlist = _playlist_with(server, alice, (12302,), f"Denied {next(_ACCOUNTS)}")
+    before = _playlist_state(server, alice, playlist["id"])["last_modified_at"]
+
+    time.sleep(1.05)
+    denied = put_resource_permission.sync_detailed(
+        "MUSIC_RECORDING",
+        12302,
+        client=server.client(root_token),
+        body=PutPermissionRequest(
+            visibility=VisibilityWire.PUBLIC,
+            grants=[_viewer_grant(alice_id, GrantEffectWire.DENY)],
+        ),
+    )
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert denied.status_code == 200, f"deny failed: {denied.status_code} {denied.content!r}"
+    assert stored["tracks"] == []
+    assert stored["last_modified_at"] > before
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-C")
+def test_a_visibility_change_removes_the_track(sut: Sut) -> None:
+    """Making the recording's album private prunes every occurrence that loses access."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    _alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+    album = create_album(server, root_token)
+    medium = put_album_medium.sync_detailed(
+        album["id"],
+        1,
+        client=server.client(root_token),
+        body=PutAlbumMediumRequest(type_=MediumTypeRequest.CD),
+    )
+    assert medium.status_code == 201, f"medium failed: {medium.status_code}"
+    placed = put_album_track.sync_detailed(
+        album["id"],
+        1,
+        0,
+        client=server.client(root_token),
+        body=PutAlbumTrackRequest(recording_id=12302),
+    )
+    assert placed.status_code in {200, 201}, f"placement failed: {placed.status_code}"
+    playlist = _playlist_with(server, alice, (12302,), f"Hidden {next(_ACCOUNTS)}")
+    before = _playlist_state(server, alice, playlist["id"])["last_modified_at"]
+
+    time.sleep(1.05)
+    hidden = put_resource_permission.sync_detailed(
+        "MUSIC_ALBUM",
+        album["id"],
+        client=server.client(root_token),
+        body=PutPermissionRequest(visibility=VisibilityWire.PRIVATE, grants=[]),
+    )
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert hidden.status_code == 200, f"privacy failed: {hidden.status_code} {hidden.content!r}"
+    assert stored["tracks"] == []
+    assert stored["last_modified_at"] > before
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-D")
+def test_a_role_change_keeps_the_track(sut: Sut) -> None:
+    """A role change between Admin and Standard keeps a public recording readable."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}", role="ADMIN")
+    playlist = _playlist_with(server, alice, (12302,), f"Role {next(_ACCOUNTS)}")
+    before = _playlist_state(server, alice, playlist["id"])["last_modified_at"]
+
+    time.sleep(1.05)
+    changed = update_user.sync_detailed(
+        alice_id,
+        client=server.client(root_token),
+        body=PatchUserRequest(role=Role.STANDARD),
+    )
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert changed.status_code == 200, f"role change failed: {changed.status_code} {changed.content!r}"
+    assert [track["recording_id"] for track in stored["tracks"]] == [12302]
+    assert stored["last_modified_at"] == before
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-E")
+def test_a_move_to_a_private_holder_removes_the_track(sut: Sut) -> None:
+    """Moving a recording into a private album prunes every occurrence of it."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    _alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+    album = create_album(server, root_token)
+    medium = put_album_medium.sync_detailed(
+        album["id"],
+        1,
+        client=server.client(root_token),
+        body=PutAlbumMediumRequest(type_=MediumTypeRequest.CD),
+    )
+    assert medium.status_code == 201, f"medium failed: {medium.status_code}"
+    hidden = put_resource_permission.sync_detailed(
+        "MUSIC_ALBUM",
+        album["id"],
+        client=server.client(root_token),
+        body=PutPermissionRequest(visibility=VisibilityWire.PRIVATE, grants=[]),
+    )
+    assert hidden.status_code == 200, f"privacy failed: {hidden.status_code}"
+    playlist = _playlist_with(server, alice, (12302,), f"Moved {next(_ACCOUNTS)}")
+    before = _playlist_state(server, alice, playlist["id"])["last_modified_at"]
+
+    time.sleep(1.05)
+    moved = put_album_track.sync_detailed(
+        album["id"],
+        1,
+        0,
+        client=server.client(root_token),
+        body=PutAlbumTrackRequest(recording_id=12302),
+    )
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert moved.status_code in {200, 201}, f"move failed: {moved.status_code} {moved.content!r}"
+    assert stored["tracks"] == []
+    assert stored["last_modified_at"] > before
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-G")
+def test_an_album_member_keeps_the_track(sut: Sut) -> None:
+    """A private recording stays readable through its public album and its occurrence is kept."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    _alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+    playlist = _playlist_with(server, alice, (11007,), f"Album Member {next(_ACCOUNTS)}")
+    before = _playlist_state(server, alice, playlist["id"])["last_modified_at"]
+
+    time.sleep(1.05)
+    private = put_resource_permission.sync_detailed(
+        "MUSIC_RECORDING",
+        11007,
+        client=server.client(root_token),
+        body=PutPermissionRequest(visibility=VisibilityWire.PRIVATE, grants=[]),
+    )
+    stored = _playlist_state(server, alice, playlist["id"])
+
+    assert private.status_code == 200, f"privacy failed: {private.status_code}"
+    assert [track["recording_id"] for track in stored["tracks"]] == [11007]
+    assert stored["last_modified_at"] == before
+
+
+@pytest.mark.own_instance(reason="exact_collection")
+@business_rule
+@scenario("SCN-MUSIC-033-H")
+def test_another_owners_playlist_is_untouched(sut: Sut) -> None:
+    """A deny that prunes one owner's occurrence leaves another owner's playlist unchanged."""
+    server = start_instance(sut, env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    alice_id, alice = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+    _bob_id, bob = provision(server, root_token, f"prune{next(_ACCOUNTS)}")
+    denied_playlist = _playlist_with(server, alice, (12302,), f"Denied {next(_ACCOUNTS)}")
+    kept_playlist = _playlist_with(server, bob, (12302,), f"Kept {next(_ACCOUNTS)}")
+
+    denied = put_resource_permission.sync_detailed(
+        "MUSIC_RECORDING",
+        12302,
+        client=server.client(root_token),
+        body=PutPermissionRequest(
+            visibility=VisibilityWire.PUBLIC,
+            grants=[_viewer_grant(alice_id, GrantEffectWire.DENY)],
+        ),
+    )
+    denied_state = _playlist_state(server, alice, denied_playlist["id"])
+    kept_state = _playlist_state(server, bob, kept_playlist["id"])
+
+    assert denied.status_code == 200, f"deny failed: {denied.status_code} {denied.content!r}"
+    assert denied_state["tracks"] == []
+    assert [track["recording_id"] for track in kept_state["tracks"]] == [12302]

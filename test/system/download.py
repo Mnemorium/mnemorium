@@ -618,6 +618,28 @@ def test_an_absent_library_root_answers_unavailable(sut: Sut) -> None:
     assert response.status_code == 503
 
 
+@positive
+@scenario("SCN-DOWNLOAD-004-A")
+def test_content_is_served_byte_for_byte(server: Sut, root_token: str) -> None:
+    """A file larger than one reader chunk is served unchanged, whole and as a range."""
+    data = (SEED_MEDIA_DIRECTORY / "download-stream-audio.flac").read_bytes()
+    file = upload(server, root_token, "stream.flac", data, AUDIO_CONTENT_TYPE)
+    href = file["_links"]["content"]["href"]
+
+    whole = server.request("GET", href, token=root_token)
+    ranged = server.request(
+        "GET",
+        href,
+        token=root_token,
+        headers={"Range": "bytes=1024-2047"},
+    )
+
+    assert whole.status_code == 200, f"whole read failed: {whole.status_code}"
+    assert whole.content == data
+    assert ranged.status_code == 206, f"range read failed: {ranged.status_code}"
+    assert ranged.content == data[1024:2048]
+
+
 @error_handling
 @scenario("SCN-DOWNLOAD-008-D")
 @pytest.mark.own_instance(reason="global_filesystem")

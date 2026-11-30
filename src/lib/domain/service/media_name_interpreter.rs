@@ -634,6 +634,9 @@ fn take_digits(text: &str) -> Option<(u32, &str)> {
 mod tests {
     use super::*;
     use rstest::rstest;
+    use std::error::Error;
+    use std::io;
+
     // proves: SCN-METADATA-ENRICHMENT-009-D — Business rule
     #[rstest]
     #[case::sample("sample.mkv")]
@@ -703,5 +706,67 @@ mod tests {
             2,
             "the title must appear once per distinct year, got: {queries:?}"
         );
+    }
+
+    // proves: SCN-METADATA-ENRICHMENT-009-A, SCN-METADATA-ENRICHMENT-009-B, SCN-METADATA-ENRICHMENT-010-A, SCN-METADATA-ENRICHMENT-010-B — Business rule
+    #[rstest]
+    #[case::folder_year(
+        "Movies/Inception (2010)/Inception.2010.1080p.BluRay.mkv",
+        VideoKind::Movie,
+        "Inception",
+        Some(2010),
+        None
+    )]
+    #[case::series_episode(
+        "Show/Season 01/Show.S01E02.1080p.mkv",
+        VideoKind::Series,
+        "Show",
+        None,
+        Some(EpisodePosition::new(1, 2))
+    )]
+    #[case::absolute_numbering("Show - 12.mkv", VideoKind::Series, "Show", None, None)]
+    #[case::season_from_the_folder(
+        "Show/Season 2/Episode 5.mkv",
+        VideoKind::Series,
+        "Show",
+        None,
+        Some(EpisodePosition::new(2, 5))
+    )]
+    fn media_name_interpreter_interpret_names_the_first_query(
+        #[case] name: &str,
+        #[case] kind: VideoKind,
+        #[case] title: &str,
+        #[case] year: Option<u32>,
+        #[case] position: Option<EpisodePosition>,
+    ) -> Result<(), Box<dyn Error>> {
+        // Act
+        let queries = MediaNameInterpreter::interpret(name);
+
+        // Assert: the first query names the kind and the title without a release token...
+        let first = queries
+            .first()
+            .ok_or_else(|| io::Error::other(format!("{name} must yield a query")))?;
+        assert_eq!(
+            first.kind(),
+            kind,
+            "unexpected kind for {name}, got: {queries:?}"
+        );
+        assert_eq!(
+            first.title(),
+            title,
+            "the release tokens must not reach the title for {name}, got: {queries:?}"
+        );
+        assert_eq!(
+            first.year(),
+            year,
+            "unexpected year for {name}, got: {queries:?}"
+        );
+        // Assert: the query carries the year the name supports, and never a season or episode it does not.
+        assert_eq!(
+            first,
+            &MediaQuery::try_new(kind, title.to_owned(), year, position)?,
+            "unexpected season and episode for {name}, got: {queries:?}"
+        );
+        Ok(())
     }
 }

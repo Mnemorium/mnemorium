@@ -31,10 +31,14 @@ skinparam ranksep 45
 Instance --> Library
 Instance --> User
 Instance --> Upload
+Instance --> UserCollection
+Instance --> UploadCollection
 
 Library --> Catalogue
 Library --> Gallery
 Library --> MusicPlaylist
+Library --> GalleryCollection
+Library --> PlaylistCollection
 
 Catalogue --> Movie
 Catalogue --> Series
@@ -98,7 +102,7 @@ parent one:
 | `UserCollection`     | A Standard account under the instance |
 
 The surface carries the `CreateChild` grant; the created child's authorization parent is the surface's parent. A surface
-therefore never appears in the resource tree above, and it never reaches the content it admits.
+therefore parents no content and never reaches the content it admits.
 
 ### Containment lends read access; reference and credit edges do not
 
@@ -144,6 +148,12 @@ the permission API edits user and per-resource grants. A user grant may not name
 seeded role grant may carry `Owner`. The root is implicit and never stored, and a grant naming the root is refused. A
 grant naming an asset kind (`IMAGE`, `VIDEO`, `AUDIO` or `FILE`) is refused with `422 Unprocessable Content` and stores
 nothing: only the asset's holder decides.
+
+A role grant is broad, so it stops at a `Private` resource: a private resource between the addressed resource and the
+role grant's own resource, including the addressed resource itself, blocks the role grant. A user grant is a
+per-resource share and crosses that boundary. This is why a private album removes the catalogue role's read access to
+its recordings, while a user share of that album still reaches them. A visibility change on a resource below a role
+grant can therefore remove access, and a playlist that held the recording prunes it.
 
 ## Actions and resource roles
 

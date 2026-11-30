@@ -430,6 +430,7 @@ mod tests {
         Ok(())
     }
 
+    // proves: SCN-FILE-004-E — Security
     #[tokio::test]
     async fn list_files_drops_a_file_the_caller_may_not_discover() -> Result<(), Box<dyn Error>> {
         // Arrange: only the second file carries a resource the caller may

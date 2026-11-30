@@ -139,13 +139,15 @@ identifier SHALL answer `400 Bad Request`, and an identifier that names no accou
 
 ### Requirement: REQ-USER-010 — The user collection is accessible with or without filters
 
-The user collection SHALL be accessible with or without filters. Without a filter it SHALL answer `200 OK` with every
-account; with one or more of `username`, `email` and `role` it SHALL answer `200 OK` with the accounts matching every
-supplied filter. An `email` filter SHALL match case-insensitively, and an empty result SHALL carry no items.
+The user collection SHALL be accessible to a caller holding `Discover` on the account collection, and SHALL answer
+`403 Forbidden` to every other caller without reading an account. For a caller it admits, the collection SHALL answer
+`200 OK` with every account when no filter is supplied, and with the accounts matching every supplied filter when one or
+more of `username`, `email` and `role` is supplied. An `email` filter SHALL match case-insensitively, and an empty
+result SHALL carry no items.
 
 #### Scenario: SCN-USER-010-A — No filter returns every account
 
-- **WHEN** the collection is requested without a filter
+- **WHEN** the collection is requested without a filter by a caller holding `Discover` on it
 - **THEN** every account appears as an item
 
 #### Scenario: SCN-USER-010-B — Filters narrow the result
@@ -168,15 +170,10 @@ supplied filter. An `email` filter SHALL match case-insensitively, and an empty 
 - **WHEN** the collection is requested with an `email` filter that differs from a stored address only by case
 - **THEN** the matching account appears
 
-### Requirement: REQ-USER-011 — A caller reads its own account
+#### Scenario: SCN-USER-010-F — A caller without the gate is refused
 
-A request for the caller's own account SHALL answer `200 OK` with the profile of the account the request is
-authenticated as.
-
-#### Scenario: SCN-USER-011-A — Own account
-
-- **WHEN** a request addresses the caller's own account
-- **THEN** the system answers `200 OK` with that account's profile
+- **WHEN** a Standard User with no grant on the account collection lists the accounts
+- **THEN** the system answers `403 Forbidden` and returns no account
 
 ### Requirement: REQ-USER-012 — An update changes only the submitted fields
 
@@ -459,7 +456,8 @@ An Admin SHALL read and replace the grants of a non-root user it administers.
 ### Requirement: REQ-USER-023 — A caller reads its own account
 
 A caller SHALL read its own `User` resource regardless of its grants, including when no grant covers it. Reading another
-account SHALL follow the ordinary decision.
+account SHALL be administration: the decision SHALL be made on that account's `User` resource, and a denial SHALL answer
+`403 Forbidden` rather than concealing the account (`REQ-AUTHORIZATION-038`).
 
 #### Scenario: SCN-USER-023-A — The own account is readable
 

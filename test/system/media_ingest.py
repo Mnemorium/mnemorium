@@ -11,10 +11,12 @@ import pytest
 from conftest import (
     SEED_MEDIA_DIRECTORY,
     add_to_gallery,
+    create_covered_album,
     create_gallery,
     file_at,
     login,
     upload,
+    video_file,
     wait_for_ingest,
 )
 from harness import (
@@ -22,13 +24,24 @@ from harness import (
     MEDIA_DIRECTORY,
     MSG_MEDIA_ROOT_ABSENT,
     ROOT_ADMIN_USERNAME,
+    SEED_PROFILE_ENV,
     Sut,
+    link_of,
 )
 from labels import alternate_flow, business_rule, error_handling, positive, scenario
 from mnemorium_client.api.asset import get_audio, get_file, get_image, get_video
-from mnemorium_client.api.library import delete_gallery, delete_gallery_item
+from mnemorium_client.api.library import (
+    delete_gallery,
+    delete_gallery_item,
+    get_album,
+    get_album_track,
+    get_movie,
+    get_playlist_track,
+    post_movie,
+)
 from mnemorium_client.api.system import get_api_index
 from mnemorium_client.api.user import get_me
+from mnemorium_client.models import PostMovieRequest
 
 IMAGE_PATH = "cover-group.png"
 VIDEO_PATH = "file-video.mp4"
@@ -46,6 +59,11 @@ _ACCOUNTS = count()
 def mp3_frame_bytes() -> bytes:
     """Build a short, decodable MPEG-1 Layer III stream: twenty silent frame headers with their payloads."""
     return (bytes([0xFF, 0xFB, 0x90, 0x00]) + bytes(413)) * 20
+
+
+def broken_video_bytes() -> bytes:
+    """Build an MP4 container the sniffer accepts and no stream the probe can build."""
+    return b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41" + b"\x00" * 128
 
 
 @positive
@@ -746,3 +764,145 @@ def test_a_reappearing_file_is_a_new_record(server: Sut, root_token: str) -> Non
 
     assert returned["id"] != removed["id"], "the removed record was restored"
     assert file_at(server, root_token, survivor_path)["id"] == survivor["id"]
+
+
+@business_rule
+@scenario("SCN-MEDIA-INGEST-005-D")
+@scenario("SCN-MEDIA-INGEST-006-D")
+@pytest.mark.own_instance(reason="global_filesystem")
+def test_a_file_with_no_buildable_media_row_is_not_registered(sut: Sut) -> None:
+    """A file the sniffer accepts but the probe cannot build is skipped without a file row."""
+    sut.write(f"{MEDIA_DIRECTORY}/broken.mp4", broken_video_bytes())
+    server = sut.start()
+    token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+
+    report = wait_for_ingest(
+        server,
+        lambda reported: reported["skipped"] >= 1,
+        "the scan skipped the unbuildable file",
+    )
+
+    assert report["registered"] == 0, f"the unbuildable file was registered: {report}"
+    assert file_at(server, token, "broken.mp4") is None
+
+
+@business_rule
+@scenario("SCN-MEDIA-INGEST-013-C")
+@pytest.mark.own_instance(reason="global_filesystem")
+def test_an_in_place_modification_is_not_reregistered(sut: Sut) -> None:
+    """Overwriting a registered file's bytes leaves its identifier, path and size unchanged."""
+    data = (SEED_MEDIA_DIRECTORY / IMAGE_PATH).read_bytes()
+    sut.write(f"{MEDIA_DIRECTORY}/keep.png", data)
+    server = sut.start()
+    token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    server.wait_until(
+        lambda: file_at(server, token, "keep.png") is not None,
+        "the scan registered the file",
+    )
+    original = file_at(server, token, "keep.png")
+    assert original is not None
+
+    sut.write(f"{MEDIA_DIRECTORY}/keep.png", data + b"\x00" * 128)
+    sut.write(f"{MEDIA_DIRECTORY}/after.png", data)
+    server.wait_until(
+        lambda: file_at(server, token, "after.png") is not None,
+        "the observer processed the in-place modification",
+    )
+    modified = file_at(server, token, "keep.png")
+
+    assert modified is not None
+    assert modified["id"] == original["id"]
+    assert modified["path"] == original["path"]
+    assert modified["size_bytes"] == original["size_bytes"]
+
+
+@business_rule
+@scenario("SCN-MEDIA-INGEST-016-A")
+@pytest.mark.own_instance(reason="global_filesystem")
+def test_a_removed_cover_leaves_the_album_without_artwork(sut: Sut) -> None:
+    """Removing a cover's file leaves the album in place with no cover."""
+    server = sut.start(env={SEED_PROFILE_ENV: "system"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    album, _image_id, file = create_covered_album(server, root_token)
+
+    server.remove(f"{MEDIA_DIRECTORY}/{file['path']}")
+    server.wait_until(
+        lambda: file_at(server, root_token, file["path"]) is None,
+        "the observer reconciled the cover removal",
+    )
+    response = get_album.sync_detailed(album["id"], client=server.client(root_token))
+
+    assert response.status_code == 200, f"the album must survive: {response.status_code}"
+    assert json.loads(response.content)["cover_image_id"] is None
+
+
+@business_rule
+@scenario("SCN-MEDIA-INGEST-016-B")
+@pytest.mark.own_instance(reason="global_filesystem")
+def test_a_removed_video_removes_its_film_and_gallery_item(sut: Sut) -> None:
+    """Removing a film's video and a gallery item's video removes each dependent row."""
+    server = sut.start()
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    film_file = video_file(server, root_token, "removed-film.mp4")
+    film_video = server.follow(film_file, "video", token=root_token)
+    assert film_video.status_code == 200
+    film = post_movie.sync_detailed(
+        client=server.client(root_token),
+        body=PostMovieRequest(name="Removed Film", video_id=film_video.json()["id"]),
+    )
+    assert film.status_code == 201, f"film failed: {film.status_code} {film.content!r}"
+    film_id = json.loads(film.content)["id"]
+
+    gallery_file = video_file(server, root_token, "removed-gallery.mp4")
+    gallery = create_gallery(server, root_token, f"Removed Video {time.time_ns()}")
+    item = server.request(
+        "POST",
+        link_of(gallery, "items"),
+        token=root_token,
+        json={"type": "video", "media_id": gallery_file["id"]},
+    )
+    assert item.status_code == 201, f"item failed: {item.status_code} {item.text}"
+    item_id = item.json()["id"]
+
+    server.remove(f"{MEDIA_DIRECTORY}/{film_file['path']}")
+    server.remove(f"{MEDIA_DIRECTORY}/{gallery_file['path']}")
+    server.wait_until(
+        lambda: (
+            file_at(server, root_token, film_file["path"]) is None
+            and file_at(server, root_token, gallery_file["path"]) is None
+        ),
+        "the observer reconciled both video removals",
+    )
+    read_film = get_movie.sync_detailed(film_id, client=server.client(root_token))
+    read_item = server.request(
+        "GET",
+        f"{server.href('gallery')}/{gallery['id']}/item/{item_id}",
+        token=root_token,
+    )
+
+    assert read_film.status_code == 404
+    assert read_item.status_code == 404
+
+
+@business_rule
+@scenario("SCN-MEDIA-INGEST-016-C")
+@pytest.mark.own_instance(reason="global_filesystem")
+def test_a_removed_audio_removes_its_recording_and_placements(sut: Sut) -> None:
+    """Removing an audio's file removes its recording and every track placement."""
+    server = sut.start(env={SEED_PROFILE_ENV: "api"})
+    root_token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    path = "seed/track.flac"
+    assert server.exists(f"{MEDIA_DIRECTORY}/{path}"), "the api seed did not copy its audio"
+
+    server.remove(f"{MEDIA_DIRECTORY}/{path}")
+    server.wait_until(
+        lambda: file_at(server, root_token, path) is None,
+        "the observer reconciled the audio removal",
+    )
+    audio = get_audio.sync_detailed(9001, client=server.client(root_token))
+    album_track = get_album_track.sync_detailed(9001, 1, 1, client=server.client(root_token))
+    playlist_track = get_playlist_track.sync_detailed(9001, 1, client=server.client(root_token))
+
+    assert audio.status_code == 404
+    assert album_track.status_code == 404
+    assert playlist_track.status_code == 404
