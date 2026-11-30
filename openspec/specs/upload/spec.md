@@ -12,9 +12,11 @@ address a session; serving a stored asset belongs to `download`.
 ### Requirement: REQ-UPLOAD-001 — A session begins from a declared file
 
 The system SHALL create an **Upload session** from a begin request carrying a declared **Content Type**, file name, file
-size and whole-file **Integrity hash**, owned by the **Caller**. It SHALL reject an unsafe name, a zero or oversized
-file — one larger than `asset.upload.max_file_size_bytes` — a malformed hash and an unsupported type, and SHALL answer
-`201 Created` with the identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links.
+size and whole-file **Integrity hash**, owned by the **Caller**. It SHALL reject an unsafe name — one that is empty,
+starts with a dot, contains a NUL byte, a path separator or `..`, or is longer than the 235 bytes the 255-byte
+file-system component leaves beside the session identifier — a zero or oversized file — one larger than
+`asset.upload.max_file_size_bytes` — a malformed hash and an unsupported type, and SHALL answer `201 Created` with the
+identifier, the fixed chunk size, the expiry instant and the session, chunk and completion links.
 
 #### Scenario: SCN-UPLOAD-001-A — A valid request creates a session
 
@@ -26,7 +28,8 @@ file — one larger than `asset.upload.max_file_size_bytes` — a malformed hash
 
 #### Scenario: SCN-UPLOAD-001-B — The file name is unsafe
 
-- **WHEN** the declared file name is empty, starts with a dot, or contains a path separator or `..`
+- **WHEN** the declared file name is empty, starts with a dot, contains a NUL byte, a path separator or `..`, or is
+  longer than the 235 bytes the library leaves beside the session identifier
 - **THEN** the system answers `422 Unprocessable Content` and creates neither a session nor its staged content
 
 #### Scenario: SCN-UPLOAD-001-C — The content type is not supported
@@ -83,9 +86,10 @@ session, and a new value SHALL apply to sessions created after a restart.
 
 ### Requirement: REQ-UPLOAD-004 — A chunk is written at its declared offset
 
-The system SHALL store one **Chunk** received for a session after verifying the chunk number, the declared byte range,
-the body length and the content digest. It SHALL write the bytes at the chunk's offset, record the chunk and return the
-updated received-chunk bitmap; re-sending a recorded chunk SHALL change no stored content.
+The system SHALL store one **Chunk** received for a session after verifying the chunk number, the declared byte range
+and its total, the body length and the content digest. The declared total SHALL equal the file size the session was
+begun with, or the chunk SHALL be refused. It SHALL write the bytes at the chunk's offset, record the chunk and return
+the updated received-chunk bitmap; re-sending a recorded chunk SHALL change no stored content.
 
 #### Scenario: SCN-UPLOAD-004-A — A valid chunk is stored
 
@@ -117,6 +121,11 @@ updated received-chunk bitmap; re-sending a recorded chunk SHALL change no store
 #### Scenario: SCN-UPLOAD-004-F — A required header is missing or its digest algorithm is unsupported
 
 - **WHEN** the request omits `Content-Range` or `Content-Digest`, or the digest names an algorithm other than SHA-256
+- **THEN** the system answers `422 Unprocessable Content` and stores no bytes
+
+#### Scenario: SCN-UPLOAD-004-G — The declared total contradicts the file size
+
+- **WHEN** the total of a well-formed `Content-Range` differs from the session's declared file size
 - **THEN** the system answers `422 Unprocessable Content` and stores no bytes
 
 ### Requirement: REQ-UPLOAD-005 — A chunk is refused when the session is not writable

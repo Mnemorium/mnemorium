@@ -27,6 +27,7 @@ impl From<WriteUploadChunkError> for ApiError {
             WriteUploadChunkError::InvalidChunk
             | WriteUploadChunkError::InvalidChunkNumber
             | WriteUploadChunkError::InvalidChunkRange
+            | WriteUploadChunkError::InvalidChunkTotal
             | WriteUploadChunkError::InvalidContentDigest => {
                 Self::UnprocessableEntity(err.to_string())
             }
@@ -52,7 +53,7 @@ impl From<WriteUploadChunkError> for ApiError {
     params(
         ("upload_id" = NumericID, Path, description = "Identifier of the upload session"),
         ("chunk_number" = u64, Path, description = "Zero-based number of the chunk", maximum = 9_223_372_036_854_775_807u64),
-        ("Content-Range" = String, Header, description = "Inclusive byte range, `bytes {start}-{end}/{total}`"),
+        ("Content-Range" = String, Header, description = "Inclusive byte range, `bytes {start}-{end}/{total}`; `{total}` is the file size the session was begun with, and a contradicting total answers `422`"),
         (
             "Content-Digest" = String,
             Header,
@@ -77,7 +78,7 @@ impl From<WriteUploadChunkError> for ApiError {
             status = UNPROCESSABLE_ENTITY,
             body = ErrorBody,
             content_type = "application/hal+json",
-            description = "A required header is missing, or the chunk number, range or digest fails validation"
+            description = "A required header is missing, or the chunk number, range, declared total or digest fails validation"
         ),
         (
             status = UNAUTHORIZED,
@@ -128,7 +129,7 @@ impl From<WriteUploadChunkError> for ApiError {
     security(
         ("bearer_auth" = [])
     ),
-    description = "The request body carries the raw bytes of the chunk. The `Content-Range`\nheader declares the inclusive byte range as `bytes {start}-{end}/{total}` and\nthe `Content-Digest` header carries the SHA-256 digest of the body as an RFC\n9530 Byte Sequence, `sha-256=:<base64>:`. The chunk's `start` is validated\nagainst the chunk size persisted when the session began, not the current\nconfiguration. The chunk is idempotent: re-uploading it with the same digest\nsucceeds without changing the stored content.",
+    description = "The request body carries the raw bytes of the chunk. The `Content-Range`\nheader declares the inclusive byte range as `bytes {start}-{end}/{total}` and\nthe `Content-Digest` header carries the SHA-256 digest of the body as an RFC\n9530 Byte Sequence, `sha-256=:<base64>:`. The chunk's `start` is validated\nagainst the chunk size persisted when the session began, not the current\nconfiguration. The declared `{total}` is validated against the file size the\nsession was begun with; a contradicting total answers `422`. The chunk is\nidempotent: re-uploading it with the same digest succeeds without changing the\nstored content.",
     summary = "Upload one chunk"
 )]
 pub(crate) async fn put_upload_chunk(
@@ -166,7 +167,7 @@ pub(crate) async fn put_upload_chunk(
     let rest = raw
         .strip_prefix("bytes ")
         .ok_or_else(|| ApiError::BadRequest("malformed Content-Range header".to_owned()))?;
-    let (range, total) = rest
+    let (range, total_raw) = rest
         .split_once('/')
         .ok_or_else(|| ApiError::BadRequest("malformed Content-Range header".to_owned()))?;
     let (start_raw, end_raw) = range
@@ -178,7 +179,7 @@ pub(crate) async fn put_upload_chunk(
     let end = end_raw
         .parse::<u64>()
         .map_err(|_| ApiError::BadRequest("malformed Content-Range header".to_owned()))?;
-    let _total = total
+    let total = total_raw
         .parse::<u64>()
         .map_err(|_| ApiError::BadRequest("malformed Content-Range header".to_owned()))?;
     if end < start {
@@ -262,6 +263,7 @@ pub(crate) async fn put_upload_chunk(
             upload_id,
             chunk_number,
             start,
+            total,
             body.to_vec(),
             content_digest,
             caller.user_id(),

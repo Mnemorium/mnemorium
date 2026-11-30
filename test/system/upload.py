@@ -74,30 +74,52 @@ def test_a_valid_request_creates_a_session(server: Sut, root_token: str) -> None
 
 @negative
 @scenario("SCN-UPLOAD-001-B")
+@pytest.mark.own_instance(reason="global_filesystem")
+def test_an_unsafe_file_name_creates_nothing(sut: Sut) -> None:
+    """An unsafe or overlong name is refused and creates neither a session nor staged content."""
+    server = sut.start(config={"asset": {"upload": {"max_file_size_bytes": 2048}}})
+    token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
+    names = ["", ".hidden.png", "../escape.png", "sub/cover.png", "a\x00b.png", "a" * 300]
+
+    for file_name in names:
+        response = post_upload.sync_detailed(
+            client=server.client(token),
+            body=PostUploadRequest(
+                content_type=IMAGE_CONTENT_TYPE,
+                file_name=file_name,
+                file_size=len(IMAGE),
+                integrity_hash=hashlib.sha256(IMAGE).hexdigest(),
+            ),
+        )
+
+        assert response.status_code == 422, f"the name was not refused: {file_name!r} answered {response.status_code}"
+
+    assert server.listing(STAGING_DIRECTORY) == [], "a refused name staged content"
+    session = begin(server, token, "cover.png", IMAGE)
+    assert session.id == 1, "a refused declaration persisted a session"
+
+
+@negative
 @scenario("SCN-UPLOAD-001-C")
 @scenario("SCN-UPLOAD-001-D")
 @scenario("SCN-UPLOAD-001-E")
 @scenario("SCN-UPLOAD-001-F")
 @pytest.mark.own_instance(reason="global_filesystem")
-def test_an_invalid_declaration_creates_nothing(sut: Sut) -> None:
-    """Unsafe names, an unsupported type, a zero or oversized size and a malformed hash create nothing."""
+def test_an_unsupported_declaration_creates_nothing(sut: Sut) -> None:
+    """An unsupported type, a zero or oversized size and a malformed hash create nothing."""
     server = sut.start(config={"asset": {"upload": {"max_file_size_bytes": 2048}}})
     token = login(server, ROOT_ADMIN_USERNAME, server.root_password())
     declarations = [
-        {"file_name": ""},
-        {"file_name": ".hidden.png"},
-        {"file_name": "../escape.png"},
-        {"file_name": "sub/cover.png"},
-        {"content_type": "application/x-not-a-media-type"},
-        {"file_size": 0, "integrity_hash": hashlib.sha256(b"").hexdigest()},
-        {"data": b"\x00" * 4096},
-        {"integrity_hash": ""},
-        {"integrity_hash": "not-a-digest"},
-        {"integrity_hash": "A" * 64},
-        {"integrity_hash": "a" * 63},
+        ({"content_type": "application/x-not-a-media-type"}, 415),
+        ({"file_size": 0, "integrity_hash": hashlib.sha256(b"").hexdigest()}, 422),
+        ({"data": b"\x00" * 4096}, 413),
+        ({"integrity_hash": ""}, 400),
+        ({"integrity_hash": "not-a-digest"}, 400),
+        ({"integrity_hash": "A" * 64}, 400),
+        ({"integrity_hash": "a" * 63}, 400),
     ]
 
-    for declaration in declarations:
+    for declaration, expected in declarations:
         data = declaration.get("data", IMAGE)
         response = post_upload.sync_detailed(
             client=server.client(token),
@@ -109,10 +131,29 @@ def test_an_invalid_declaration_creates_nothing(sut: Sut) -> None:
             ),
         )
 
-        assert response.status_code != 201, f"the declaration was accepted: {declaration!r}"
+        assert response.status_code == expected, f"{declaration!r} answered {response.status_code}"
 
     assert server.listing(STAGING_DIRECTORY) == [], "a refused declaration staged content"
     assert json.loads(list_files.sync_detailed(client=server.client(token)).content)["items"] == []
+    session = begin(server, token, "cover.png", IMAGE)
+    assert session.id == 1, "a refused declaration persisted a session"
+
+
+@positive
+@scenario("SCN-UPLOAD-001-A")
+def test_a_file_name_at_the_byte_bound_completes(server: Sut, root_token: str) -> None:
+    """A name at the byte bound is accepted and completes, leaving no staged content."""
+    data = IMAGE + b"\x00" * (next(_ACCOUNTS) + 1)
+    session = begin(server, root_token, "a" * 235, data)
+    stored = store_chunk(server, root_token, session, 0, data)
+    assert stored.status_code == 200
+
+    completed = post_upload_complete.sync_detailed(session.id, client=server.client(root_token))
+    file = completed_file(server, root_token, completed)
+
+    assert file["path"] == f"{session.id}_{'a' * 235}"
+    assert server.exists(f"{MEDIA_DIRECTORY}/{file['path']}")
+    assert not server.exists(staged_path(server, session)), "the staged content survived completion"
 
 
 @recovery
@@ -237,6 +278,22 @@ def test_a_range_mismatch_stores_no_bytes(server: Sut, root_token: str) -> None:
     response = store_chunk(server, root_token, session, 0, IMAGE, start=1)
 
     assert response.status_code != 200
+    assert server.sha256(staged_path(server, session)) == before
+    assert session_state(server, root_token, session)["bitmap"] == "0"
+
+
+@negative
+@scenario("SCN-UPLOAD-004-G")
+def test_a_declared_total_mismatch_stores_no_bytes(server: Sut, root_token: str) -> None:
+    """A total above or below the session's file size stores no bytes and records nothing."""
+    session = begin(server, root_token, "cover.png", IMAGE)
+    before = server.sha256(staged_path(server, session))
+
+    too_large = store_chunk(server, root_token, session, 0, IMAGE, total=len(IMAGE) + 1)
+    too_small = store_chunk(server, root_token, session, 0, IMAGE, total=len(IMAGE) - 1)
+
+    assert too_large.status_code == 422
+    assert too_small.status_code == 422
     assert server.sha256(staged_path(server, session)) == before
     assert session_state(server, root_token, session)["bitmap"] == "0"
 

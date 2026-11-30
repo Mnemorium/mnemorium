@@ -22,7 +22,9 @@ use crate::infrastructure::inbound::rest::{
 };
 
 #[derive(Debug, Deserialize, ToSchema)]
-#[schema(description = "Payload initializing an upload session.")]
+#[schema(
+    description = "Payload initializing an upload session. The file name is a single path component; the server enforces at most 235 UTF-8 bytes beside the upload identifier, while the `maxLength` constraint counts characters."
+)]
 #[non_exhaustive]
 pub(crate) struct PostUploadRequest {
     #[schema(
@@ -30,7 +32,12 @@ pub(crate) struct PostUploadRequest {
         pattern = "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$"
     )]
     pub content_type: String,
-    #[schema(min_length = 1, example = json!("clip.mp4"))]
+    #[schema(
+        min_length = 1,
+        max_length = 235,
+        pattern = r"^[^\u0000]+$",
+        example = json!("clip.mp4")
+    )]
     pub file_name: String,
     #[schema(minimum = 1, example = json!(1_048_576))]
     pub file_size: u64,

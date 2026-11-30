@@ -214,6 +214,14 @@ where
                 {
                     return Err(AttemptError::Business(WriteUploadChunkError::InvalidChunk));
                 }
+                // important: The declared total is the file size the session was begun with, not
+                // the product of the chunk count and the chunk size: that product overshoots a
+                // file whose size is not an exact multiple of the chunk size.
+                if command.total() != upload.file_size() {
+                    return Err(AttemptError::Business(
+                        WriteUploadChunkError::InvalidChunkTotal,
+                    ));
+                }
 
                 let declared = command.content_digest();
                 let mut session = hasher.hasher();
@@ -334,6 +342,7 @@ where
                         | WriteUploadChunkError::Expired
                         | WriteUploadChunkError::InvalidChunk
                         | WriteUploadChunkError::InvalidChunkRange
+                        | WriteUploadChunkError::InvalidChunkTotal
                         | WriteUploadChunkError::InvalidContentDigest
                         | WriteUploadChunkError::NoSuchCaller
                         | WriteUploadChunkError::NoSuchUpload
@@ -492,7 +501,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let response = use_case.execute(command).await?;
@@ -560,7 +569,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -595,7 +604,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(999, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(999, 0, 0, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -665,7 +674,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 1, 4, b"5678".to_vec(), hash(CHUNK_DIGEST_5678), 3);
+            WriteUploadChunkCommand::new(5, 1, 4, 8, b"5678".to_vec(), hash(CHUNK_DIGEST_5678), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -737,7 +746,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 1, 4, b"5678".to_vec(), hash(CHUNK_DIGEST_5678), 3);
+            WriteUploadChunkCommand::new(5, 1, 4, 8, b"5678".to_vec(), hash(CHUNK_DIGEST_5678), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -775,7 +784,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 4, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -829,7 +838,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 4, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -868,7 +877,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 5, 20, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 5, 20, 4, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -920,7 +929,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 4, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 4, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -957,13 +966,55 @@ mod tests {
             hasher,
             TTL_SECONDS,
         );
-        let command = WriteUploadChunkCommand::new(5, 0, 0, b"12".to_vec(), hash(CHUNK_DIGEST), 3);
+        let command =
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"12".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
 
         // Assert
         assert!(matches!(result, Err(WriteUploadChunkError::InvalidChunk)));
+        Ok(())
+    }
+
+    // proves: SCN-UPLOAD-004-G — Negative
+    #[tokio::test]
+    async fn write_upload_chunk_wrong_total_returns_invalid_chunk_total()
+    -> Result<(), Box<dyn Error>> {
+        let hasher = MockContentHasher::new();
+        // Arrange: the storage double expects no write, so any `add_chunk` call fails the test.
+        let mut uploads = MockUploadRepository::new();
+        (move |uploads: &mut MockUploadRepository, upload: Upload| {
+            uploads.expect_search().times(1).returning(move |_| {
+                let stored = upload.clone();
+                Box::pin(async move { Ok(vec![stored]) })
+            });
+        })(&mut uploads, upload(5, 3, 8, &[], false)?);
+        let unit_of_work = TestUnitOfWork {
+            uploads,
+            ..TestUnitOfWork::with_any_caller()
+        };
+        let _committed = Arc::clone(&unit_of_work.committed);
+        let rolled_back = Arc::clone(&unit_of_work.rolled_back);
+        let factory = TestFactory::new(unit_of_work);
+        let use_case = WriteUploadChunk::new(
+            Arc::new(factory),
+            Arc::new(MockFileStorage::new()),
+            hasher,
+            TTL_SECONDS,
+        );
+        let command =
+            WriteUploadChunkCommand::new(5, 0, 0, 9, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+
+        // Act
+        let result = use_case.execute(command).await;
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(WriteUploadChunkError::InvalidChunkTotal)
+        ));
+        assert!(rolled_back.load(Ordering::SeqCst));
         Ok(())
     }
 
@@ -1006,7 +1057,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(WRONG_CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"1234".to_vec(), hash(WRONG_CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -1062,7 +1113,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -1117,7 +1168,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;
@@ -1178,7 +1229,7 @@ mod tests {
             TTL_SECONDS,
         );
         let command =
-            WriteUploadChunkCommand::new(5, 0, 0, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
+            WriteUploadChunkCommand::new(5, 0, 0, 8, b"1234".to_vec(), hash(CHUNK_DIGEST), 3);
 
         // Act
         let result = use_case.execute(command).await;

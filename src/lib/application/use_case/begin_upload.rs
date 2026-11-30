@@ -309,7 +309,8 @@ where
 mod tests {
     use super::*;
     use crate::application::use_case::test_fixtures::TTL_SECONDS;
-    use crate::domain::model::{ChunkBitmap, IntegrityHash, MimeType};
+    use crate::domain::model::{ChunkBitmap, IntegrityHash, MAX_FILE_NAME_BYTES, MimeType};
+    use rstest::rstest;
 
     use crate::domain::port::{
         MockFileStorage, MockMimeTypeRepository, MockUploadRepository, MockUserRepository,
@@ -1874,6 +1875,75 @@ mod tests {
         // Assert
         assert_eq!(response.chunk_size(), 8);
         assert_eq!(response.chunk_size().div_ceil(16), 1);
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::nul("a\0b.png".to_owned(), 0)]
+    #[case::over_the_byte_bound("a".repeat(MAX_FILE_NAME_BYTES + 1), 0)]
+    #[case::multibyte_over_the_byte_bound("é".repeat(MAX_FILE_NAME_BYTES), 0)]
+    #[case::at_the_byte_bound("a".repeat(MAX_FILE_NAME_BYTES), 1)]
+    #[tokio::test]
+    async fn begin_upload_file_name_boundary_enforces_the_constructor(
+        #[case] file_name: String,
+        #[case] upload_creations: usize,
+    ) -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut uploads = MockUploadRepository::new();
+        uploads
+            .expect_create()
+            .times(upload_creations)
+            .returning(|upload| Box::pin(async move { Ok(upload) }));
+        let mut mime_types = MockMimeTypeRepository::new();
+        mime_types.expect_search().times(1).returning(|_| {
+            let found: Vec<MimeType> = MimeType::try_new("video/mp4".to_owned())
+                .ok()
+                .into_iter()
+                .collect();
+            Box::pin(async move { Ok(found) })
+        });
+        let mut file_storage = MockFileStorage::new();
+        file_storage
+            .expect_directory_exist()
+            .times(0..)
+            .returning(|_| Box::pin(async { Ok(true) }));
+        file_storage
+            .expect_create_upload_file()
+            .times(upload_creations)
+            .returning(|_, _| Box::pin(async { Ok(()) }));
+        let unit_of_work = TestUnitOfWork {
+            mime_types,
+            uploads,
+            ..TestUnitOfWork::with_any_caller()
+        };
+        let harness = AssetFactoryHarness::new(unit_of_work);
+        let use_case = BeginUpload::new(
+            Arc::clone(&harness.factory),
+            Arc::new(file_storage),
+            CHUNK_SIZE,
+            TTL_SECONDS,
+            DEFAULT_MAX_FILE_SIZE,
+        );
+        let command =
+            BeginUploadCommand::new(file_name, 10, "video/mp4".to_owned(), hash(DIGEST), 3);
+
+        // Act
+        let result = use_case.execute(command).await;
+
+        // Assert
+        assert_eq!(result.is_ok(), upload_creations == 1);
+        assert_eq!(
+            matches!(result, Err(BeginUploadError::InvalidFileName)),
+            upload_creations == 0
+        );
+        assert_eq!(
+            harness.committed.load(Ordering::SeqCst),
+            upload_creations == 1
+        );
+        assert_eq!(
+            harness.rolled_back.load(Ordering::SeqCst),
+            upload_creations == 0
+        );
         Ok(())
     }
 }

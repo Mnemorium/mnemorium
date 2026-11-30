@@ -8,7 +8,7 @@ use crate::domain::NumericID;
 use crate::domain::model::{ChunkBitmap, IntegrityHash, Upload};
 use crate::domain::port::{RepositoryError, UploadFilter, UploadRepository};
 
-use super::error_mapping::emit_catalogued_failure;
+use super::error_mapping::{emit_catalogued_failure, stored_data_invalid};
 use super::model::Upload as SqlxUpload;
 
 pub(crate) struct SqlxUploadRepository<'transaction> {
@@ -479,12 +479,13 @@ fn domain_upload(row: SqlxUpload, chunk_numbers: &[usize]) -> Result<Upload, Rep
         row.sealed_at,
         row.created_at,
     )
-    .map_err(|_| RepositoryError::DataIntegrityViolation)
+    .map_err(|_| stored_data_invalid("invalid_upload"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::model::MAX_FILE_NAME_BYTES;
     use crate::infrastructure::outbound::sqlx::test_helpers::begin_transaction;
     use crate::infrastructure::outbound::sqlx::test_helpers::*;
     use crate::test_helpers::*;
@@ -1039,6 +1040,76 @@ mod tests {
         assert_eq!(first_user.len(), 1);
         assert_eq!(first_user.first().map(Upload::user_id), Some(1));
         assert_eq!(all.len(), 2);
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::nul("a\0b.png".to_owned())]
+    #[case::over_the_byte_bound("a".repeat(MAX_FILE_NAME_BYTES + 1))]
+    #[case::traversal("../escape.png".to_owned())]
+    #[tokio::test]
+    async fn search_invalid_file_name_returns_data_integrity_violation(
+        #[case] file_name: String,
+    ) -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        sqlx::query(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (?1, ?2, 10, 'video/mp4', ?3, ?4, 0)",
+        )
+        .bind(1i64)
+        .bind(&file_name)
+        .bind(i64::try_from(CHUNK_SIZE)?)
+        .bind(DIGEST)
+        .execute(&mut *transaction)
+        .await?;
+        let mut repository = SqlxUploadRepository::new(&mut transaction);
+
+        // Act
+        let result = repository.search(&UploadFilter::default()).await;
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(RepositoryError::DataIntegrityViolation)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[traced_test]
+    async fn search_invalid_file_name_logs_output_validation_failed() -> Result<(), Box<dyn Error>>
+    {
+        // Arrange
+        let mut transaction = begin_transaction().await?;
+        seed_user(&mut transaction, 1).await?;
+        sqlx::query(
+            "INSERT INTO upload (
+                user_id, file_name, file_size, mime_type_id, chunk_size, integrity_hash, is_finished
+             ) VALUES (?1, ?2, 10, 'video/mp4', ?3, ?4, 0)",
+        )
+        .bind(1i64)
+        .bind("a\0b.png")
+        .bind(i64::try_from(CHUNK_SIZE)?)
+        .bind(DIGEST)
+        .execute(&mut *transaction)
+        .await?;
+        let mut repository = SqlxUploadRepository::new(&mut transaction);
+
+        // Act
+        let result = repository.search(&UploadFilter::default()).await;
+
+        // Assert
+        assert!(matches!(
+            result,
+            Err(RepositoryError::DataIntegrityViolation)
+        ));
+        assert!(
+            logs_contain("output_validation_failed"),
+            "the stored-data failure must be catalogued"
+        );
         Ok(())
     }
 
