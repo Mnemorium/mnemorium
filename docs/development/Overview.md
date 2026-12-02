@@ -11,6 +11,7 @@ document describes the source layout those rules constrain.
 ```text
 └── src
     ├── bin
+    │   ├── openapi.rs
     │   └── server.rs
     └── lib
         ├── application
@@ -67,6 +68,7 @@ document describes the source layout those rules constrain.
 | `docs`                                                                                |                                                                                                                                                                          |
 | `src`                                                                                 |                                                                                                                                                                          |
 | `src/bin`                                                                             |                                                                                                                                                                          |
+| `src/bin/openapi.rs`                                                                  | Contract generator; writes the `OpenAPI` document the `api-docs` feature serves to standard output                                                                       |
 | `src/bin/server.rs`                                                                   | Server entrypoint; launches the composition root in `src/lib/app.rs`                                                                                                     |
 | `src/lib`                                                                             |                                                                                                                                                                          |
 | `src/lib/app.rs`                                                                      | Composition root: startup order, graceful shutdown and the process-lifetime adapters (`STY-RUST-064`)                                                                    |
@@ -595,12 +597,57 @@ if (Is a release needed?) then (yes)
   :Commit the updated files;
   :Create the GitHub release with notes\nand tag the new version;
   :Push the image to wpelletier/mnemorium;
+
+|contract.yml|
+:Trigger on the published release;
+:Generate openapi.json from the tagged commit\nand verify it reports that version;
+:Attach openapi.json to the GitHub release;
+:Dispatch backend-contract-released\nto the client repository;
+
+|semantic-release|
 else (no)
   :Stop without publishing;
 endif
 stop
 @enduml
 ```
+
+### Contract release
+
+A published release also publishes the contract a client is built against. The release never depends on it: the release
+is complete before this job starts, so a failure there leaves the release untouched and only skips the client
+notification.
+
+`.github/workflows/contract.yml` runs on `release: published` — and on `workflow_dispatch` with a `tag` input, so an
+older tag can be published again — and does one thing in a fixed order:
+
+1. Checks out the tag, verifies `script/version.sh check <tag>`, and generates the document with
+   `cargo run --features api-docs --bin openapi`.
+2. Verifies the document reports the tag's version, then digests it.
+3. Attaches `openapi.json` to the GitHub release (`gh release upload --clobber`).
+4. Dispatches `backend-contract-released` to the client repository named by the `CLIENT_REPOSITORY` variable.
+
+The document is never committed (`REQ-API-014`), and the released image still builds without `api-docs`, so `/doc` and
+`/doc/openapi.json` stay absent from it.
+
+The event carries a frozen payload; new fields are additive only, and the client ignores what it does not know:
+
+| Field            | Value                                                     |
+| ---------------- | --------------------------------------------------------- |
+| `version`        | The release version, without the `v` prefix               |
+| `tag`            | The release tag, for example `v0.40.8`                    |
+| `backend_sha`    | The commit the tag points at                              |
+| `openapi_url`    | `releases/download/<tag>/openapi.json` on this repository |
+| `openapi_sha256` | SHA-256 of the attached bytes                             |
+
+The event is dispatched last, so the client can fetch the artifact as soon as it arrives; it must verify
+`openapi_sha256`, treat a repeated `version` as idempotent, and keep its listener on its default branch
+(`repository_dispatch` fires no workflow otherwise).
+
+A failed dispatch is retried and reported in the run summary; the recovery is to run the workflow again for the same tag
+— the upload clobbers and the dispatch repeats, which the client already tolerates. `release: published` only fires when
+the release is created by a token other than `GITHUB_TOKEN`, so `cd.yml` must keep minting its App token for
+semantic-release.
 
 ## GitHub token
 

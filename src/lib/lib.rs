@@ -18,6 +18,14 @@ pub(crate) mod application;
 pub(crate) mod domain;
 pub(crate) mod infrastructure;
 
+#[cfg(feature = "api-docs")]
+use crate::infrastructure::inbound::rest;
+
+#[cfg(feature = "api-docs")]
+pub fn openapi_json() -> anyhow::Result<String> {
+    Ok(serde_json::to_string(&rest::openapi())?)
+}
+
 #[cfg(test)]
 mod test_helpers {
     use std::error::Error;

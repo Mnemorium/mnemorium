@@ -1,0 +1,172 @@
+---
+name: Mnemorium Contract
+
+# Publishes the OpenAPI document of a released version as a release asset and tells the client
+# repository about it. The release is never touched: this workflow runs once the GitHub release
+# exists, uploads first and dispatches last, so a client never receives an event that points at a
+# missing artifact.
+#
+# `release: published` only fires when the release is created by an actor other than
+# `GITHUB_TOKEN`; `cd.yml` mints a GitHub App token for semantic-release, so keep it that way.
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish the contract for again, for example v0.40.7"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: >-
+    contract-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  contract:
+    name: Publish the contract and dispatch the client
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # A prerelease publishes no contract: the client tracks released versions only.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && github.event.release.prerelease == false)
+    steps:
+      - name: Resolve the release tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -uo pipefail
+          tag="${RELEASE_TAG:-${INPUT_TAG}}"
+          if ! printf '%s' "${tag}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            printf 'error: %s is not a release tag of the form v<major>.<minor>.<patch>\n' "${tag}" >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "${tag}" >>"${GITHUB_OUTPUT}"
+          printf 'version=%s\n' "${tag#v}" >>"${GITHUB_OUTPUT}"
+
+      - name: Resolve the client repository
+        id: client
+        env:
+          CLIENT_REPOSITORY: ${{ vars.CLIENT_REPOSITORY }}
+        run: |
+          set -uo pipefail
+          if ! printf '%s' "${CLIENT_REPOSITORY}" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            printf 'error: the CLIENT_REPOSITORY variable must hold owner/name, got "%s"\n' \
+              "${CLIENT_REPOSITORY}" >&2
+            exit 1
+          fi
+          printf 'owner=%s\n' "${CLIENT_REPOSITORY%%/*}" >>"${GITHUB_OUTPUT}"
+          printf 'name=%s\n' "${CLIENT_REPOSITORY#*/}" >>"${GITHUB_OUTPUT}"
+          printf 'repository=%s\n' "${CLIENT_REPOSITORY}" >>"${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1
+        with:
+          toolchain: "1.98.0"
+
+      - name: Verify the tag matches Cargo.toml
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: script/version.sh check "${TAG}"
+
+      - name: Generate the document
+        run: cargo run --locked --quiet --features api-docs --bin openapi >openapi.json
+
+      - name: Verify the document and record the dispatch inputs
+        id: release
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -uo pipefail
+          jq -e --arg version "${VERSION}" '.info.version == $version' openapi.json >/dev/null
+          digest="$(sha256sum openapi.json | cut -d' ' -f1)"
+          printf 'sha=%s\n' "$(git rev-parse HEAD)" >>"${GITHUB_OUTPUT}"
+          printf 'digest=%s\n' "${digest}" >>"${GITHUB_OUTPUT}"
+          printf 'the document is %s bytes, sha256 %s\n' "$(wc -c <openapi.json)" "${digest}"
+
+      - name: Attach the contract to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh release upload "${TAG}" openapi.json --clobber
+
+      - name: Mint a token for the client repository
+        id: client-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ secrets.CLIENT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CLIENT_APP_PRIVATE_KEY }}
+          owner: ${{ steps.client.outputs.owner }}
+          repositories: ${{ steps.client.outputs.name }}
+          permission-contents: write
+
+      - name: Dispatch the client
+        env:
+          GH_TOKEN: ${{ steps.client-token.outputs.token }}
+          CLIENT_REPOSITORY: ${{ steps.client.outputs.repository }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          BACKEND_SHA: ${{ steps.release.outputs.sha }}
+          OPENAPI_SHA256: ${{ steps.release.outputs.digest }}
+          SERVER_URL: ${{ github.server_url }}
+          BACKEND_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          openapi_url="${SERVER_URL}/${BACKEND_REPOSITORY}/releases/download/${TAG}/openapi.json"
+          payload="$(jq -nc \
+            --arg version "${VERSION}" \
+            --arg tag "${TAG}" \
+            --arg backend_sha "${BACKEND_SHA}" \
+            --arg openapi_url "${openapi_url}" \
+            --arg openapi_sha256 "${OPENAPI_SHA256}" \
+            '{event_type: "backend-contract-released",
+              client_payload: {version: $version, tag: $tag, backend_sha: $backend_sha,
+                               openapi_url: $openapi_url, openapi_sha256: $openapi_sha256}}')"
+          for attempt in 1 2 3 4 5; do
+            if error="$(gh api --method POST "/repos/${CLIENT_REPOSITORY}/dispatches" \
+              -H 'Accept: application/vnd.github+json' \
+              -H 'Content-Type: application/json' --input - <<<"${payload}" 2>&1)"; then
+              printf 'dispatched backend-contract-released %s to %s\n' \
+                "${VERSION}" "${CLIENT_REPOSITORY}"
+              exit 0
+            fi
+            case "${error}" in
+              *"(HTTP 401)"* | *"(HTTP 403)"* | *"(HTTP 404)"* | *"(HTTP 422)"*)
+                printf 'error: %s\n' "${error}" >&2
+                exit 1
+                ;;
+            esac
+            printf 'dispatch attempt %s failed: %s\n' "${attempt}" "${error}" >&2
+            sleep "$((attempt * 10))"
+          done
+          printf 'error: %s accepted no dispatch after 5 attempts\n' "${CLIENT_REPOSITORY}" >&2
+          exit 1
+
+      - name: Report the failure and the recovery
+        if: failure()
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          tag="${TAG:-<tag>}"
+          {
+            printf '## Contract publication failed\n\n'
+            printf 'The release is unaffected; the client was not notified. Re-run this workflow\n'
+            printf 'for the tag once the cause is fixed:\n\n'
+            printf '```\ngh workflow run contract.yml --repo %s -f tag=%s\n```\n' \
+              "${GITHUB_REPOSITORY}" "${tag}"
+          } >>"${GITHUB_STEP_SUMMARY}"

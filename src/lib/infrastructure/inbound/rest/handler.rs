@@ -278,6 +278,11 @@ mod tests {
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt as _;
 
+    #[cfg(feature = "api-docs")]
+    use axum::body::to_bytes;
+    #[cfg(feature = "api-docs")]
+    use axum::http::header::CONTENT_TYPE;
+
     use crate::infrastructure::inbound::rest::middleware::LoginRateLimiter;
     use crate::test_helpers::app_state;
 
@@ -307,6 +312,34 @@ mod tests {
             StatusCode::OK,
             "{uri} must serve the index"
         );
+        Ok(())
+    }
+
+    #[cfg(feature = "api-docs")]
+    #[tokio::test]
+    async fn the_served_document_is_the_published_contract() -> Result<(), Box<dyn Error>> {
+        // Arrange
+        let state = app_state()?;
+        let (limiter, _cleanup) =
+            LoginRateLimiter::new(state.configuration().security().rate_limit());
+        let request = Request::builder()
+            .uri("/doc/openapi.json")
+            .body(HttpBody::empty())?;
+
+        // Act
+        let response = setup_routes(&state, &limiter).oneshot(request).await?;
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let body = to_bytes(response.into_body(), usize::MAX).await?;
+
+        // Assert
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("application/json"));
+        assert_eq!(String::from_utf8(body.to_vec())?, crate::openapi_json()?);
         Ok(())
     }
 

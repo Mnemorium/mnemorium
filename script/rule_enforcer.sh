@@ -6186,7 +6186,7 @@ check_arch_001() {
 check_arch_005() { need_dir "ARCH-005" "src/lib/domain/model" && scan_short ARCH-005 "src/lib/domain/model"; }
 
 # check_sty_rust_084 — a declaration is private, `pub(crate)` when another module
-# names it, and `pub` only at the crate entry point (STY-RUST-084).
+# names it, and `pub` only at the crate entry points (STY-RUST-084).
 check_sty_rust_084() {
 	local id="STY-RUST-084"
 	local matches index file line vis name key result=0
@@ -6232,10 +6232,11 @@ check_sty_rust_084() {
 		esac
 		if [ "$vis" = "pub" ]; then
 			if { [ "$file" = "src/lib/lib.rs" ] && [ "$name" = "app" ]; } ||
+				{ [ "$file" = "src/lib/lib.rs" ] && [ "$name" = "openapi_json" ]; } ||
 				{ [ "$file" = "src/lib/app.rs" ] && [ "$name" = "run" ]; }; then
 				continue
 			fi
-			printf 'error: %s: %s:%s: %s is pub; only the crate entry point is pub (pub mod app; in src/lib/lib.rs and pub async fn run in src/lib/app.rs)\n' \
+			printf 'error: %s: %s:%s: %s is pub; only the crate entry points are pub (pub mod app; and pub fn openapi_json in src/lib/lib.rs, pub async fn run in src/lib/app.rs)\n' \
 				"$id" "$file" "$line" "$name" >&2
 			result=1
 			continue

@@ -11,6 +11,11 @@ path = "src/lib/lib.rs"
 name = "server"
 path = "src/bin/server.rs"
 
+[[bin]]
+name = "openapi"
+path = "src/bin/openapi.rs"
+required-features = ["api-docs"]
+
 [features]
 default = []
 api-docs = ["dep:utoipa-scalar"]
