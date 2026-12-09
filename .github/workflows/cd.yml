@@ -42,7 +42,7 @@ jobs:
         with:
           toolchain: "1.98.0"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: "24"
 
@@ -72,7 +72,7 @@ jobs:
       # the version devenv/nixpkgs ships, like the CI `security` job: the
       # notices are byte-compared, so every environment runs the same
       # generator. Bump in lockstep with `pkgs.cargo-about` in devenv.nix.
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c  # v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a  # v2
         with:
           tool: cargo-about@0.9.0
 
